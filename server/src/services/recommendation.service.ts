@@ -1,226 +1,225 @@
 import { prisma } from '../lib/prisma.js'
 import { tmdb } from '../lib/tmdb.js'
+import { ContentType, TMDBListItem, TMDBPage, tmdbTitle, tmdbYear } from './tmdb.service.js'
+
+type Source = 'genre_preference' | 'similar_to' | 'trending'
 
 interface RecommendationItem {
   externalId: string
-  contentType: 'movie' | 'tv'
+  contentType: ContentType
   title: string
   posterPath: string | null
   voteAverage: number | null
   releaseYear: number | null
-  genres: string[]
-  source: 'genre_preference' | 'watch_history' | 'similar_to' | 'trending'
+  genres: number[]
+  source: Source
 }
 
+interface Chunk {
+  items: RecommendationItem[]
+  isLast: boolean
+}
+
+const MIN_VOTE_AVERAGE = 6
+// Without a floor, vote_average.desc surfaces unknown titles with a single 10/10 vote.
+const MIN_VOTE_COUNT = 500
+const MAX_TMDB_PAGES = 25
+const CACHE_TTL_MS = 60 * 60 * 1000
+
+const keyOf = (item: { contentType: string; externalId: string }) => `${item.contentType}:${item.externalId}`
+
+const toItem = (item: TMDBListItem, contentType: ContentType, source: Source): RecommendationItem => ({
+  externalId: item.id.toString(),
+  contentType,
+  title: tmdbTitle(item),
+  posterPath: item.poster_path,
+  voteAverage: item.vote_average,
+  releaseYear: tmdbYear(item),
+  genres: item.genre_ids ?? [],
+  source,
+})
+
+function ratingWeight(rating: number | null): number {
+  if (rating === 5) return 3
+  if (rating === 4) return 2
+  if (rating === 3) return 1
+  return 0.5
+}
+
+/**
+ * Filtering makes our pages drift from TMDB's, so walk TMDB from its first page and slice the
+ * filtered stream. A page shorter than `limit` means there is nothing left.
+ * ponytail: re-reads earlier TMDB pages on deep scrolls; cache chunks if that gets slow.
+ */
+async function collectPage(
+  fetchChunk: (page: number) => Promise<Chunk>,
+  excluded: Set<string>,
+  page: number,
+  limit: number,
+) {
+  const seen = new Set(excluded)
+  const collected: RecommendationItem[] = []
+
+  for (let tmdbPage = 1; tmdbPage <= MAX_TMDB_PAGES && collected.length < page * limit; tmdbPage++) {
+    const chunk = await fetchChunk(tmdbPage)
+    for (const item of chunk.items) {
+      if (seen.has(keyOf(item))) continue
+      seen.add(keyOf(item))
+      collected.push(item)
+    }
+    if (chunk.isLast) break
+  }
+
+  return { items: collected.slice((page - 1) * limit, page * limit), isEmpty: collected.length === 0 }
+}
+
+const isLastPage = (data: TMDBPage, page: number) => page >= (data.total_pages ?? 1)
+
+const toResult = (items: RecommendationItem[], basedOn: string, page: number, limit: number) => ({
+  items,
+  basedOn,
+  pagination: {
+    page,
+    limit,
+    total: (page - 1) * limit + items.length,
+    totalPages: items.length === limit ? page + 1 : page,
+  },
+})
+
 export const recommendationService = {
-  async getRecommendations(userId: string, limit: number = 20, basedOn?: string) {
-    // If basedOn is provided, delegate to similar recommendations
+  async getRecommendations(userId: string, limit: number = 20, basedOn?: string, page: number = 1) {
     if (basedOn) {
       const [contentId, type] = basedOn.split(':')
-      if (contentId && type) {
-        return this.getSimilarRecommendations(userId, contentId, type as 'movie' | 'tv', limit)
+      if (contentId && (type === 'movie' || type === 'tv')) {
+        return this.getSimilarRecommendations(userId, contentId, type, limit, page)
       }
     }
 
-    // Get user's library items — capped at 200 most recent for genre weighting
-    const libraryItems = await prisma.libraryItem.findMany({
-      where: { userId },
-      include: { content_cache: true },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    })
+    const [libraryItems, dislikes] = await Promise.all([
+      prisma.libraryItem.findMany({ where: { userId }, include: { content_cache: true } }),
+      prisma.userPreference.findMany({ where: { userId }, select: { externalId: true, contentType: true } }),
+    ])
+    const excluded = new Set([...libraryItems, ...dislikes].map(keyOf))
 
-    if (libraryItems.length === 0) {
-      // No library yet, return trending
-      return this.getTrendingRecommendations(limit)
-    }
-
-    // 1. Get user's disliked content IDs
-    const dislikes = await prisma.userPreference.findMany({
-      where: { userId },
-      select: { externalId: true, contentType: true },
-    })
-    const dislikedIds = new Set(
-      dislikes.map(d => `${d.contentType}:${d.externalId}`)
-    )
-
-    // 2. Calculate genre weights
-    const genreWeights: Record<string, number> = {}
-    const contentTypeCounts: { movie: number; tv: number } = { movie: 0, tv: 0 }
-
-    for (const item of libraryItems) {
-      const { status, personalRating, content_cache } = item
-      if (status !== 'watched') continue
-
-      const rating = personalRating || 0
-      let weight = 0.5
-      if (rating === 5) weight = 3
-      else if (rating === 4) weight = 2
-      else if (rating === 3) weight = 1
-
-      const genres = (content_cache.genres || []) as string[]
+    // Movie and TV genre ids differ (e.g. Action is 28 vs 10759), so each type gets its own weights.
+    const weights: Record<ContentType, Record<string, number>> = { movie: {}, tv: {} }
+    for (const { status, personalRating, contentType, content_cache } of libraryItems) {
+      if (status !== 'watched' || (contentType !== 'movie' && contentType !== 'tv')) continue
+      const genres = Array.isArray(content_cache.genres) ? content_cache.genres : []
       for (const genreId of genres) {
-        genreWeights[genreId] = (genreWeights[genreId] || 0) + weight
-      }
-
-      if (item.contentType === 'movie' || item.contentType === 'tv') {
-        contentTypeCounts[item.contentType]++
+        const id = String(genreId)
+        weights[contentType][id] = (weights[contentType][id] ?? 0) + ratingWeight(personalRating)
       }
     }
 
-    // 3. Get top 3 genres
-    const topGenres = Object.entries(genreWeights)
-      .sort(([,a], [,b]) => b - a)
-      .slice(0, 3)
-      .map(([id]) => id)
+    const topGenres = (type: ContentType) =>
+      Object.entries(weights[type])
+        .sort(([, a], [, b]) => b - a)
+        .slice(0, 3)
+        .map(([id]) => id)
 
-    // 5. Query TMDB discover
-    const discoverParams: any = {
-      with_genres: topGenres.join(','),
-      sort_by: 'vote_average.desc',
-      vote_average_gte: 6,
-      page: 1,
-    }
+    const queries = (['movie', 'tv'] as const)
+      .map(type => ({ type, genres: topGenres(type) }))
+      .filter(({ genres }) => genres.length > 0)
 
-    const hasMoviePreference = contentTypeCounts.movie > 0
-    const hasTVPreference = contentTypeCounts.tv > 0
+    if (queries.length === 0) return this.getTrendingRecommendations(limit, page, excluded)
 
-    let results: any[] = []
-
-    if (hasMoviePreference && !hasTVPreference) {
-      discoverParams.with_type = 'movie'
-      const response = await tmdb.client.get('/discover/movie', { params: discoverParams })
-      results = response.data?.results || []
-    } else if (hasTVPreference && !hasMoviePreference) {
-      discoverParams.with_type = 'tv'
-      const response = await tmdb.client.get('/discover/tv', { params: discoverParams })
-      results = response.data?.results || []
-    } else {
-      // User watches both, get from both types
-      const [movieRes, tvRes] = await Promise.all([
-        tmdb.client.get('/discover/movie', { params: { ...discoverParams, with_type: 'movie' } }),
-        tmdb.client.get('/discover/tv', { params: { ...discoverParams, with_type: 'tv' } }),
-      ])
-      results = [
-        ...(movieRes.data?.results || []),
-        ...(tvRes.data?.results || []),
-      ]
-    }
-
-    // 6. Filter out library items and dislikes
-    const libraryExternalIds = new Set(libraryItems.map(li => li.externalId))
-
-    const filtered = results.filter((item: any) => {
-      const extId = item.id.toString()
-      const contentType = item.media_type === 'tv' ? 'tv' : 'movie'
-      if (libraryExternalIds.has(extId)) return false
-      if (dislikedIds.has(`${contentType}:${extId}`)) return false
-      return true
-    })
-
-    // 7. Sort by vote average and limit
-    filtered.sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0))
-    const finalResults = filtered.slice(0, limit)
-
-    // Fallback to trending if no recommendations match criteria
-    if (finalResults.length === 0) {
-      const trending = await this.getTrendingRecommendations(limit)
-      return {
-        items: trending.items,
-        basedOn: 'trending_fallback',
-        pagination: trending.pagination,
-      }
-    }
-
-    const items: RecommendationItem[] = finalResults.map((item: any) => ({
-      externalId: item.id.toString(),
-      contentType: item.media_type === 'tv' ? 'tv' : 'movie',
-      title: item.title || item.name,
-      posterPath: item.poster_path,
-      voteAverage: item.vote_average,
-      releaseYear: (item.release_date || item.first_air_date)?.split('-')[0]
-        ? parseInt((item.release_date || item.first_air_date)?.split('-')[0]!)
-        : null,
-      genres: item.genre_ids || [],
-      source: 'genre_preference',
-    }))
-
-    return {
-      items,
-      basedOn: topGenres.length > 0 ? `genres:${topGenres.join(',')}` : 'trending',
-      pagination: { page: 1, limit, total: items.length, totalPages: 1 },
-    }
-  },
-
-  async getSimilarRecommendations(userId: string, contentId: string, type: 'movie' | 'tv', limit: number = 20) {
-
-    const data = await (type === 'movie'
-      ? tmdb.getSimilarMovies(contentId)
-      : tmdb.getSimilarTVShows(contentId)
+    const { items, isEmpty } = await collectPage(
+      async tmdbPage => {
+        const responses = await Promise.all(
+          queries.map(({ type, genres }) =>
+            tmdb.client.get<TMDBPage>(`/discover/${type}`, {
+              params: {
+                with_genres: genres.join('|'), // "|" = any of these genres, "," = all of them
+                sort_by: 'vote_average.desc',
+                'vote_average.gte': MIN_VOTE_AVERAGE,
+                'vote_count.gte': MIN_VOTE_COUNT,
+                page: tmdbPage,
+              },
+            }),
+          ),
+        )
+        return {
+          items: responses
+            .flatMap(({ data }, i) =>
+              (data.results ?? []).map(item => toItem(item, queries[i].type, 'genre_preference')),
+            )
+            .sort((a, b) => (b.voteAverage ?? 0) - (a.voteAverage ?? 0)),
+          isLast: responses.every(({ data }) => isLastPage(data, tmdbPage)),
+        }
+      },
+      excluded,
+      page,
+      limit,
     )
 
-    // Exclude items already in library and disliked — capped at 500 for the filter set
-    const libraryItems = await prisma.libraryItem.findMany({
-      where: { userId },
-      select: { externalId: true },
-      take: 500,
-    })
-    const libraryIds = new Set(libraryItems.map(li => li.externalId))
-
-    const dislikes = await prisma.userPreference.findMany({
-      where: { userId },
-      select: { externalId: true, contentType: true },
-    })
-    const dislikedIds = new Set(dislikes.map(d => `${d.contentType}:${d.externalId}`))
-
-    const results = (data.results || [])
-      .filter((item: any) => {
-        const extId = item.id.toString()
-        if (libraryIds.has(extId)) return false
-        if (dislikedIds.has(`${type}:${extId}`)) return false
-        return true
-      })
-      .slice(0, limit)
-      .map((item: any) => ({
-        externalId: item.id.toString(),
-        contentType: type,
-        title: item.title || item.name,
-        posterPath: item.poster_path,
-        voteAverage: item.vote_average,
-        releaseYear: (item.release_date || item.first_air_date)?.split('-')[0]
-          ? parseInt((item.release_date || item.first_air_date)?.split('-')[0]!)
-          : null,
-        genres: item.genre_ids || [],
-        source: 'similar_to' as const,
-      }))
-
-    return {
-      items: results,
-      basedOn: `similar_to:${contentId}`,
-      pagination: { page: 1, limit, total: results.length, totalPages: 1 },
+    if (isEmpty) {
+      return { ...(await this.getTrendingRecommendations(limit, page, excluded)), basedOn: 'trending_fallback' }
     }
+
+    const usedGenres = [...new Set(queries.flatMap(q => q.genres))]
+    return toResult(items, `genres:${usedGenres.join(',')}`, page, limit)
   },
 
-  async getTrendingRecommendations(limit: number = 20) {
+  async getSimilarRecommendations(
+    userId: string,
+    contentId: string,
+    type: ContentType,
+    limit: number = 20,
+    page: number = 1,
+  ) {
+    const select = { externalId: true, contentType: true }
+    const [libraryItems, dislikes] = await Promise.all([
+      prisma.libraryItem.findMany({ where: { userId }, select }),
+      prisma.userPreference.findMany({ where: { userId }, select }),
+    ])
 
-    const trending = await tmdb.getTrending('all', 'week')
-    const results = (trending.results || []).slice(0, limit).map((item: any) => ({
-      externalId: item.id.toString(),
-      contentType: item.media_type === 'tv' ? 'tv' : 'movie',
-      title: item.title || item.name,
-      posterPath: item.poster_path,
-      voteAverage: item.vote_average,
-      releaseYear: (item.release_date || item.first_air_date)?.split('-')[0]
-        ? parseInt((item.release_date || item.first_air_date)?.split('-')[0]!)
-        : null,
-      genres: item.genre_ids || [],
-      source: 'trending' as const,
-    }))
+    const { items } = await collectPage(
+      async tmdbPage => {
+        const data = await (type === 'movie'
+          ? tmdb.getSimilarMovies(contentId, tmdbPage)
+          : tmdb.getSimilarTVShows(contentId, tmdbPage))
+        return {
+          items: (data.results ?? []).map(item => toItem(item, type, 'similar_to')),
+          isLast: isLastPage(data, tmdbPage),
+        }
+      },
+      new Set([...libraryItems, ...dislikes].map(keyOf)),
+      page,
+      limit,
+    )
 
-    return {
-      items: results,
-      basedOn: 'trending',
-      pagination: { page: 1, limit, total: results.length, totalPages: 1 },
-    }
+    return toResult(items, `similar_to:${contentId}`, page, limit)
+  },
+
+  async getTrendingRecommendations(limit: number = 20, page: number = 1, excluded: Set<string> = new Set()) {
+    const { items } = await collectPage(
+      async tmdbPage => {
+        const data = await tmdb.getTrending('all', 'week', tmdbPage)
+        return {
+          // /trending/all also returns people
+          items: (data.results ?? []).flatMap(item =>
+            item.media_type === 'movie' || item.media_type === 'tv'
+              ? [toItem(item, item.media_type, 'trending')]
+              : [],
+          ),
+          isLast: isLastPage(data, tmdbPage),
+        }
+      },
+      excluded,
+      page,
+      limit,
+    )
+
+    return toResult(items, 'trending', page, limit)
+  },
+
+  /** Lets the library and dislikes pages show a title for items added straight from a recommendation card. */
+  async cacheItems(items: RecommendationItem[]) {
+    const expiresAt = new Date(Date.now() + CACHE_TTL_MS)
+    await prisma.contentCache.createMany({
+      data: items.map(({ source: _source, ...item }) => ({ ...item, expiresAt })),
+      skipDuplicates: true,
+    })
   },
 }

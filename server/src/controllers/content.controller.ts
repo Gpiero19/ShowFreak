@@ -1,7 +1,15 @@
 import { Request, Response } from 'express'
+import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { tmdb } from '../lib/tmdb.js'
 import { logger } from '../lib/logger.js'
+import { genreNames } from '../lib/genres.js'
+import { tmdbTitle, tmdbYear } from '../services/tmdb.service.js'
+
+const searchFilters = z.object({
+  type: z.enum(['movie', 'tv']).optional(),
+  page: z.coerce.number().int().min(1).max(500).default(1),
+})
 
 interface ContentItemBase {
   externalId: string
@@ -10,17 +18,16 @@ interface ContentItemBase {
   posterPath: string | null
   voteAverage: number | null
   releaseYear: number | null
-  genres: string[]
+  genres: number[]
   overview: string
 }
 
 export const contentController = {
   async search(req: Request, res: Response) {
     try {
-      const { q, type, page = 1 } = req.query
-      const query = q as string
+      const query = req.query.q
 
-      if (!query || query.trim().length < 2) {
+      if (typeof query !== 'string' || query.trim().length < 2) {
         return res.status(400).json({
           success: false,
           error: 'Search query must be at least 2 characters',
@@ -28,25 +35,36 @@ export const contentController = {
         })
       }
 
-      const contentTypes: ('movie' | 'tv')[] = type
-        ? [type as 'movie' | 'tv']
-        : ['movie', 'tv']
+      const filters = searchFilters.safeParse(req.query)
+      if (!filters.success) {
+        return res.status(400).json({
+          success: false,
+          error: 'type must be movie or tv, and page must be between 1 and 500',
+          code: 'VALIDATION_ERROR',
+        })
+      }
+
+      const { type, page } = filters.data
+      const contentTypes: ('movie' | 'tv')[] = type ? [type] : ['movie', 'tv']
+      let total = 0
+      let totalPages = 0
       const allResults: ContentItemBase[] = []
       const cacheUpserts: Parameters<typeof prisma.contentCache.upsert>[0][] = []
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
 
       for (const contentType of contentTypes) {
         const data = await (contentType === 'movie'
-          ? tmdb.searchMovies(query, parseInt(page as string))
-          : tmdb.searchTVShows(query, parseInt(page as string))
+          ? tmdb.searchMovies(query, page)
+          : tmdb.searchTVShows(query, page)
         )
 
+        total += data.total_results ?? data.results?.length ?? 0
+        totalPages = Math.max(totalPages, data.total_pages ?? 1)
+
         for (const item of data.results ?? []) {
-          const releaseYear = (item.release_date || item.first_air_date)?.split('-')[0]
-            ? parseInt((item.release_date || item.first_air_date).split('-')[0])
-            : null
+          const releaseYear = tmdbYear(item)
           const cachePayload = {
-            title: item.title || item.name,
+            title: tmdbTitle(item),
             posterPath: item.poster_path,
             voteAverage: item.vote_average,
             releaseYear,
@@ -65,7 +83,7 @@ export const contentController = {
           allResults.push({
             externalId: item.id.toString(),
             contentType,
-            title: item.title || item.name,
+            title: tmdbTitle(item),
             posterPath: item.poster_path,
             voteAverage: item.vote_average,
             releaseYear,
@@ -80,20 +98,15 @@ export const contentController = {
       // Sort results by vote average (descending)
       allResults.sort((a, b) => (b.voteAverage || 0) - (a.voteAverage || 0))
 
-      const pageNum = parseInt(page as string)
-      const limit = 20
-      const startIndex = (pageNum - 1) * limit
-      const paginatedResults = allResults.slice(startIndex, startIndex + limit)
-
       return res.json({
         success: true,
         data: {
-          data: paginatedResults,
+          data: allResults,
           pagination: {
-            page: pageNum,
-            limit,
-            total: allResults.length,
-            totalPages: Math.ceil(allResults.length / limit),
+            page,
+            limit: 20 * contentTypes.length, // TMDB returns fixed pages of 20 per type
+            total,
+            totalPages,
           },
         },
       })
@@ -142,7 +155,7 @@ export const contentController = {
             posterPath: cached.posterPath,
             voteAverage: cached.voteAverage ? Number(cached.voteAverage) : null,
             releaseYear: cached.releaseYear,
-            genres: Array.isArray(cached.genres) ? cached.genres : [],
+            genres: genreNames(cached.genres),
             overview: cached.overview ?? '',
             tagline: null,
             runtime: null,
@@ -161,17 +174,15 @@ export const contentController = {
         : tmdb.getTVShowDetails(id)
       )
 
-      const genreIds = data.genres?.map((g: any) => g.id) || []
-      const genreNames = data.genres?.map((g: any) => g.name) || []
-      const releaseYear = (data.release_date || data.first_air_date)?.split('-')[0]
-        ? parseInt((data.release_date || data.first_air_date).split('-')[0])
-        : null
+      const genreIds = data.genres?.map(g => g.id) || []
+      const names = data.genres?.map(g => g.name) || []
+      const releaseYear = tmdbYear(data)
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
 
       await prisma.contentCache.upsert({
         where: { externalId_contentType: { externalId: id, contentType } },
         update: {
-          title: data.title || data.name,
+          title: tmdbTitle(data),
           posterPath: data.poster_path,
           voteAverage: data.vote_average,
           releaseYear,
@@ -183,7 +194,7 @@ export const contentController = {
         create: {
           externalId: id,
           contentType,
-          title: data.title || data.name,
+          title: tmdbTitle(data),
           posterPath: data.poster_path,
           voteAverage: data.vote_average,
           releaseYear,
@@ -199,11 +210,11 @@ export const contentController = {
         data: {
           externalId: id,
           contentType,
-          title: data.title || data.name,
+          title: tmdbTitle(data),
           posterPath: data.poster_path,
           voteAverage: data.vote_average,
           releaseYear,
-          genres: genreNames,
+          genres: names,
           overview: data.overview || '',
           tagline: data.tagline,
           runtime: data.runtime || data.episode_run_time?.[0] || null,
@@ -214,9 +225,9 @@ export const contentController = {
           originalLanguage: data.original_language || '',
         },
       })
-    } catch (error: any) {
+    } catch (error) {
       logger.error({ err: error }, 'Content details error')
-      if (error.response?.status === 404) {
+      if ((error as { response?: { status?: number } }).response?.status === 404) {
         return res.status(404).json({
           success: false,
           error: 'Content not found',
@@ -234,7 +245,8 @@ export const contentController = {
   async getSimilar(req: Request, res: Response) {
     try {
       const { id } = req.params
-      const { type, page = 1 } = req.query
+      const { type } = req.query
+      const page = parseInt(req.query.page as string, 10) || 1
 
       if (!type || !['movie', 'tv'].includes(type as string)) {
         return res.status(400).json({
@@ -247,19 +259,17 @@ export const contentController = {
       const contentType = type as 'movie' | 'tv'
 
       const data = await (contentType === 'movie'
-        ? tmdb.getSimilarMovies(id, parseInt(page as string))
-        : tmdb.getSimilarTVShows(id, parseInt(page as string))
+        ? tmdb.getSimilarMovies(id, page)
+        : tmdb.getSimilarTVShows(id, page)
       )
 
-      const results = (data.results || []).map((item: any) => ({
+      const results = (data.results || []).map((item) => ({
         externalId: item.id.toString(),
         contentType,
-        title: item.title || item.name,
+        title: tmdbTitle(item),
         posterPath: item.poster_path,
         voteAverage: item.vote_average,
-        releaseYear: (item.release_date || item.first_air_date)?.split('-')[0] 
-          ? parseInt((item.release_date || item.first_air_date)?.split('-')[0]!)
-          : null,
+        releaseYear: tmdbYear(item),
         overview: item.overview || '',
       }))
 

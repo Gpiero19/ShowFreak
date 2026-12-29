@@ -111,7 +111,38 @@ describe('GET /api/content/search', () => {
   })
 })
 
+describe('GET /api/content/search pagination and validation', () => {
+  it('returns page 2 results for a single content type', async () => {
+    vi.mocked(tmdb.searchMovies).mockResolvedValueOnce({
+      results: [mockSearchMovie(21), mockSearchMovie(22)],
+      total_results: 22,
+      total_pages: 2,
+    })
+
+    const res = await request(app).get('/api/content/search?q=star&type=movie&page=2')
+
+    expect(vi.mocked(tmdb.searchMovies)).toHaveBeenCalledWith('star', 2)
+    expect(res.body.data.data).toHaveLength(2)
+    expect(res.body.data.pagination).toMatchObject({ page: 2, total: 22, totalPages: 2 })
+  })
+
+  it.each(['type=person', 'page=abc', 'page=0'])('returns 400 for %s', async (param) => {
+    const res = await request(app).get(`/api/content/search?q=star&${param}`)
+    expect(res.status).toBe(400)
+  })
+})
+
 describe('GET /api/content/:id', () => {
+  it('returns genre names, not ids, when served from cache', async () => {
+    vi.mocked(tmdb.getMovieDetails).mockResolvedValueOnce(mockMovieDetails(560))
+    await request(app).get('/api/content/560?type=movie')
+
+    const res = await request(app).get('/api/content/560?type=movie')
+
+    expect(vi.mocked(tmdb.getMovieDetails)).toHaveBeenCalledTimes(1)
+    expect(res.body.data.genres).toEqual(['Action', 'Adventure'])
+  })
+
   it('fetches from TMDB on cache miss and returns full detail fields', async () => {
     vi.mocked(tmdb.getMovieDetails).mockResolvedValueOnce(mockMovieDetails(550))
 

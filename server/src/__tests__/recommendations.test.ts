@@ -158,7 +158,7 @@ describe('genre weighting', () => {
     await recommendationService.getRecommendations(USER_ID, 5)
 
     const withGenres = vi.mocked(tmdb.client.get).mock.calls[0][1].params.with_genres as string
-    expect(withGenres.split(',')[0]).toBe('100')
+    expect(withGenres.split('|')[0]).toBe('100')
   })
 
   it('gives a rating-4 item weight 2, so it outranks three unrated items', async () => {
@@ -175,7 +175,7 @@ describe('genre weighting', () => {
     await recommendationService.getRecommendations(USER_ID, 5)
 
     const withGenres = vi.mocked(tmdb.client.get).mock.calls[0][1].params.with_genres as string
-    expect(withGenres.split(',')[0]).toBe('100')
+    expect(withGenres.split('|')[0]).toBe('100')
   })
 
   it('gives a rating-3 item weight 1, so it outranks one unrated item', async () => {
@@ -190,7 +190,7 @@ describe('genre weighting', () => {
     await recommendationService.getRecommendations(USER_ID, 5)
 
     const withGenres = vi.mocked(tmdb.client.get).mock.calls[0][1].params.with_genres as string
-    expect(withGenres.split(',')[0]).toBe('100')
+    expect(withGenres.split('|')[0]).toBe('100')
   })
 
   it('gives an unrated watched item weight 0.5, contributing to genre weights', async () => {
@@ -325,5 +325,97 @@ describe('filtering and sorting', () => {
     expect(averages[0]).toBe(9.2)
     expect(averages[1]).toBe(7.8)
     expect(averages[2]).toBe(6.0)
+  })
+})
+
+// ─── TMDB contract ──────────────────────────────────────────────────────────
+// Real /discover responses carry no media_type, so these fixtures omit it.
+
+describe('discover query and content types', () => {
+  it('uses TMDB\'s dotted filter names and requires a minimum vote count', async () => {
+    vi.mocked(prisma.libraryItem.findMany).mockResolvedValue([libItem()])
+    mockDiscover([discoverItem()])
+
+    await recommendationService.getRecommendations(USER_ID, 5)
+
+    const params = vi.mocked(tmdb.client.get).mock.calls[0][1]?.params
+    expect(params['vote_average.gte']).toBe(6)
+    expect(params['vote_count.gte']).toBeGreaterThan(0)
+  })
+
+  it('labels /discover/tv results as tv', async () => {
+    vi.mocked(prisma.libraryItem.findMany).mockResolvedValue([
+      libItem({ contentType: 'tv', genres: [18] }),
+    ])
+    mockDiscover([discoverItem({ id: 777 })])
+
+    const result = await recommendationService.getRecommendations(USER_ID, 5)
+
+    expect(result.items[0]).toMatchObject({ externalId: '777', contentType: 'tv' })
+  })
+
+  it('weights movie and tv genres separately, because TMDB numbers them differently', async () => {
+    vi.mocked(prisma.libraryItem.findMany).mockResolvedValue([
+      libItem({ externalId: '1', contentType: 'movie', genres: [28] }),
+      libItem({ externalId: '2', contentType: 'tv', genres: [10765] }),
+    ])
+    mockDiscover([discoverItem()])
+
+    await recommendationService.getRecommendations(USER_ID, 5)
+
+    const genresFor = (path: string) =>
+      vi.mocked(tmdb.client.get).mock.calls.find(c => c[0] === path)?.[1]?.params.with_genres
+    expect(genresFor('/discover/movie')).toBe('28')
+    expect(genresFor('/discover/tv')).toBe('10765')
+  })
+
+  it('does not exclude a movie because a tv show in the library shares its id', async () => {
+    vi.mocked(prisma.libraryItem.findMany).mockResolvedValue([
+      libItem({ externalId: '1', contentType: 'movie' }),
+      libItem({ externalId: '999', contentType: 'tv', status: 'wishlist' }),
+    ])
+    mockDiscover([discoverItem({ id: 999 })])
+
+    const result = await recommendationService.getRecommendations(USER_ID, 5)
+
+    expect(result.items.map(i => i.externalId)).toContain('999')
+  })
+})
+
+describe('pagination', () => {
+  const mockDiscoverPages = (totalPages: number) =>
+    vi.mocked(tmdb.client.get).mockImplementation(async (_path, config) => {
+      const page = config?.params.page as number
+      return {
+        data: {
+          results: [1, 2, 3].map(n => discoverItem({ id: page * 100 + n })),
+          total_pages: totalPages,
+        },
+      }
+    })
+
+  it('returns different items on each page, with no overlap', async () => {
+    vi.mocked(prisma.libraryItem.findMany).mockResolvedValue([libItem()])
+    mockDiscoverPages(5)
+
+    const pages = await Promise.all(
+      [1, 2, 3].map(page => recommendationService.getRecommendations(USER_ID, 4, undefined, page)),
+    )
+
+    const ids = pages.flatMap(p => p.items.map(i => i.externalId))
+    expect(ids).toHaveLength(12)
+    expect(new Set(ids).size).toBe(12)
+  })
+
+  it('returns a short page once TMDB runs out, so infinite scroll stops', async () => {
+    vi.mocked(prisma.libraryItem.findMany).mockResolvedValue([libItem()])
+    mockDiscoverPages(2)
+
+    const page2 = await recommendationService.getRecommendations(USER_ID, 4, undefined, 2)
+    const page3 = await recommendationService.getRecommendations(USER_ID, 4, undefined, 3)
+
+    expect(page2.items).toHaveLength(2)
+    expect(page3.items).toHaveLength(0)
+    expect(vi.mocked(tmdb.getTrending)).not.toHaveBeenCalled()
   })
 })

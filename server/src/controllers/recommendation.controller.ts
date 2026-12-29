@@ -1,13 +1,14 @@
 import { Request, Response } from 'express'
 import { recommendationService } from '../services/recommendation.service.js'
+import { AuthRequest } from '../middleware/auth.middleware.js'
 import { logger } from '../lib/logger.js'
 
 export const recommendationController = {
   async getRecommendations(req: Request, res: Response) {
     try {
-      const userId = (req as any).user?.id
-      const page = parseInt(req.query.page as string) || 1
-      const limit = parseInt(req.query.limit as string) || 20
+      const userId = (req as AuthRequest).user?.id
+      const page = Math.max(parseInt(req.query.page as string, 10) || 1, 1)
+      const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 20, 1), 50)
       const basedOn = req.query.based_on as string | undefined
 
       if (!userId) {
@@ -18,7 +19,8 @@ export const recommendationController = {
         })
       }
 
-      const result = await recommendationService.getRecommendations(userId, limit, basedOn)
+      const result = await recommendationService.getRecommendations(userId, limit, basedOn, page)
+      await recommendationService.cacheItems(result.items)
 
       return res.json({
         success: true,
@@ -28,9 +30,9 @@ export const recommendationController = {
         },
         pagination: result.pagination,
       })
-    } catch (error: any) {
+    } catch (error) {
       logger.error({ err: error }, 'Recommendations error')
-      if (error.code === 'RATE_LIMIT_EXCEEDED') {
+      if ((error as { code?: string }).code === 'RATE_LIMIT_EXCEEDED') {
         return res.status(429).json({
           success: false,
           error: 'Rate limit exceeded with TMDB',

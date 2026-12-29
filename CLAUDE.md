@@ -87,7 +87,7 @@ WHERE li.user_id = $1
 ```
 
 **Recommendation Weights**
-Genre weights: 5★ = 3 pts, 4★ = 2 pts, 3★ = 1 pt, unrated = 0.5 pts. Top 3 genres after excluding user dislikes are sent to TMDB discover endpoint. Falls back to trending when library is empty.
+Genre weights: 5★ = 3 pts, 4★ = 2 pts, 3★ = 1 pt, unrated = 0.5 pts. Weights are kept separately for movies and TV; the top 3 genres of each go to TMDB discover (any match, minimum 500 votes). Disliked and library titles are removed from the results. Falls back to trending when library is empty.
 
 **Singletons**
 `server/src/lib/prisma.ts` and `server/src/lib/tmdb.ts` export shared singletons. Never instantiate `PrismaClient` or `TMDBService` directly in services.
@@ -147,7 +147,8 @@ TMDB_BASE_URL="https://api.themoviedb.org/3"
 TMDB_IMAGE_BASE="https://image.tmdb.org/t/p"
 PORT=3001
 NODE_ENV=development
-ALLOWED_ORIGIN="http://localhost:5173"
+CORS_ORIGIN="http://localhost:5173"
+TRUST_PROXY_HOPS=0     # proxies in front of the API; needed for per-visitor rate limits when hosted
 SENTRY_DSN=""          # optional — leave empty to disable Sentry
 ```
 

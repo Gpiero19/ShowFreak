@@ -18,7 +18,7 @@ describe('GET /api/preferences', () => {
   })
 
   it('returns preferences enriched with title and posterPath from content_cache', async () => {
-    const { user, token } = await createUser()
+    const { token } = await createUser()
     const content = await createContentCache({
       externalId: '77777',
       contentType: 'movie',
