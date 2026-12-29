@@ -1,25 +1,28 @@
 import { useState, useEffect } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { LibraryStatus } from '../types'
+import { useQuery } from '@tanstack/react-query'
+import { ContentType, LibraryStatus } from '../types'
 import api from '../services/api'
 import { 
   ApiResponse, 
-  ContentDetails, 
-  LibraryItem 
+  ContentDetails
 } from '../types'
 import { useLibraryMutations } from '../hooks/useLibraryMutations'
 import { usePreferenceMutations } from '../hooks/usePreferenceMutations'
+import { useSimilar } from '../hooks/useSimilar'
+import { ContentCard } from '../components/search/ContentCard'
 import { useLibraryItem } from '../hooks/useLibraryItem'
 import { usePreferences } from '../hooks/usePreferences'
 
+const SIMILAR_COUNT = 10
+
+const formatRuntime = (minutes: number) =>
+  minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+
 export default function DetailsPage() {
-  useEffect(() => { document.title = 'ShowFreak — Details' }, [])
   const { id } = useParams()
   const [searchParams] = useSearchParams()
-  const type = searchParams.get('type') as 'movie' | 'tv' || 'movie'
-  
-  const queryClient = useQueryClient()
+  const type = searchParams.get('type') === ContentType.TV ? ContentType.TV : ContentType.MOVIE
   
   // Fetch content details
   const { data: contentData, isLoading: isLoadingContent, error: contentError } = useQuery<ApiResponse<ContentDetails>>({
@@ -33,17 +36,19 @@ export default function DetailsPage() {
   })
 
   // Fetch user's library item for this content (if exists)
-  const { data: libraryData, refetch: refetchLibrary } = useLibraryItem(id || '')
+  const { data: libraryData, refetch: refetchLibrary } = useLibraryItem(id || '', type)
+
+  const { data: similar = [] } = useSimilar(id || '', type)
 
   // Mutations
   const { addToLibrary, updateLibraryItem, removeFromLibrary, isAdding, isUpdating, isDeleting } = useLibraryMutations()
   const { addDislike, removeDislike, isAdding: isAddingDislike, isRemoving: isRemovingDislike } = usePreferenceMutations()
 
   // Fetch user's preferences to check if content is disliked
-  const { data: preferencesData } = usePreferences()
+  const { preferences } = usePreferences()
 
   // Check if current content is disliked
-  const currentDislikedPreference = preferencesData?.data?.find(
+  const currentDislikedPreference = preferences.find(
     (pref) => pref.externalId === id && pref.contentType === type
   )
 
@@ -51,9 +56,15 @@ export default function DetailsPage() {
   const [status, setStatus] = useState<LibraryStatus>(LibraryStatus.WATCHED)
   const [rating, setRating] = useState<number>(0)
   const [notes, setNotes] = useState('')
+  const [actionError, setActionError] = useState('')
   const [hoveredStar, setHoveredStar] = useState(0)
 
   const content = contentData?.data
+  const title = content?.title
+  useEffect(() => {
+    document.title = title ? `${title} — ShowFreak` : 'ShowFreak'
+  }, [title])
+
   const libraryItem = libraryData?.data?.data?.[0]
 
    // Reset form when library item changes
@@ -62,11 +73,22 @@ export default function DetailsPage() {
        setStatus(libraryItem.status)
        setRating(libraryItem.personalRating || 0)
        setNotes(libraryItem.notes || '')
+     } else {
+       setStatus(LibraryStatus.WATCHED)
+       setRating(0)
+       setNotes('')
      }
    }, [libraryItem])
 
+   // Opening a similar title reuses this page, so start it from the top
+   useEffect(() => {
+     window.scrollTo(0, 0)
+     setActionError('')
+   }, [id, type])
+
    const handleAddToLibrary = async () => {
     if (!id || !content) return
+    setActionError('')
     try {
       await addToLibrary({
         externalId: id,
@@ -76,11 +98,13 @@ export default function DetailsPage() {
       await refetchLibrary()
     } catch (error) {
       console.error('Failed to add to library:', error)
+      setActionError('Failed to add to library. Please try again.')
     }
   }
 
   const handleUpdateLibrary = async () => {
     if (!libraryItem) return
+    setActionError('')
     try {
       await updateLibraryItem({
         id: libraryItem.id,
@@ -91,11 +115,13 @@ export default function DetailsPage() {
       await refetchLibrary()
     } catch (error) {
       console.error('Failed to update library item:', error)
+      setActionError('Failed to update library item. Please try again.')
     }
   }
 
   const handleRemoveFromLibrary = async () => {
     if (!libraryItem) return
+    setActionError('')
     try {
       await removeFromLibrary(libraryItem.id)
       await refetchLibrary()
@@ -104,11 +130,13 @@ export default function DetailsPage() {
       setNotes('')
     } catch (error) {
       console.error('Failed to remove from library:', error)
+      setActionError('Failed to remove from library. Please try again.')
     }
   }
 
   const handleAddDislike = async () => {
     if (!id) return
+    setActionError('')
     try {
       await addDislike({
         externalId: id,
@@ -116,28 +144,37 @@ export default function DetailsPage() {
       })
     } catch (error) {
       console.error('Failed to add dislike:', error)
+      setActionError('Failed to add dislike. Please try again.')
     }
   }
 
    const handleRemoveDislike = async () => {
      if (!currentDislikedPreference) return
+     setActionError('')
      try {
        await removeDislike(currentDislikedPreference.id)
      } catch (error) {
        console.error('Failed to remove dislike:', error)
+       setActionError('Failed to remove dislike. Please try again.')
      }
    }
 
    if (isLoadingContent) {
-     return <p>Loading...</p>
+     return <p className="details-page">Loading...</p>
    }
 
    if (contentError || !content) {
-     return <p>Error loading content details</p>
+     return <p className="details-page" role="alert">Error loading content details</p>
    }
 
   return (
     <div className="details-page">
+      {content.backdropPath && (
+        <div
+          className="details-backdrop"
+          style={{ backgroundImage: `url(https://image.tmdb.org/t/p/w1280${content.backdropPath})` }}
+        />
+      )}
       <div className="details-content">
         {content.posterPath && (
           <img
@@ -149,8 +186,13 @@ export default function DetailsPage() {
         <div className="details-info">
           <h1>{content.title}</h1>
           <p className="details-release">
-            {(content.releaseYear || 'N/A')} • {content.contentType.toUpperCase()}
+            {[
+              content.releaseYear,
+              content.contentType === ContentType.TV ? 'TV show' : 'Movie',
+              content.runtime && `${formatRuntime(content.runtime)}${content.contentType === ContentType.TV ? ' per episode' : ''}`,
+            ].filter(Boolean).join(' • ')}
           </p>
+          {content.tagline && <p className="details-tagline">{content.tagline}</p>}
           {content.voteAverage && (
             <p className="details-rating">★ {content.voteAverage.toFixed(1)}</p>
           )}
@@ -165,13 +207,14 @@ export default function DetailsPage() {
 
           {/* Library Actions */}
           <div className="details-actions">
-            <h3>My Library</h3>
+            <h2>My Library</h2>
             
             {libraryItem ? (
               <div className="library-item-edit">
                 <div className="form-group">
-                  <label>Status:</label>
-                  <select 
+                  <label htmlFor="library-status">Status:</label>
+                  <select id="library-status"
+
                     value={status} 
                     onChange={(e) => setStatus(e.target.value as LibraryStatus)}
                     disabled={isUpdating}
@@ -183,12 +226,14 @@ export default function DetailsPage() {
                 </div>
 
                 <div className="form-group">
-                  <label>My Rating:</label>
-                  <div className="star-rating">
+                  <span className="form-label" id="rating-label">My Rating:</span>
+                  <div className="star-rating" role="group" aria-labelledby="rating-label">
                     {[1, 2, 3, 4, 5].map((star) => (
                       <button
                         key={star}
                         type="button"
+                        aria-pressed={star === rating}
+                        aria-label={`Rate ${star} out of 5`}
                         className={`star ${star <= (hoveredStar || rating) ? 'filled' : ''}`}
                         onClick={() => setRating(star)}
                         onMouseEnter={() => setHoveredStar(star)}
@@ -204,8 +249,8 @@ export default function DetailsPage() {
                 </div>
 
                 <div className="form-group">
-                  <label>Notes:</label>
-                  <textarea
+                  <label htmlFor="library-notes">Notes:</label>
+                  <textarea id="library-notes"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Add notes..."
@@ -234,8 +279,9 @@ export default function DetailsPage() {
             ) : (
               <div className="library-item-add">
                 <div className="form-group">
-                  <label>Add to Library:</label>
-                  <select 
+                  <label htmlFor="library-status">Add to Library:</label>
+                  <select id="library-status"
+
                     value={status} 
                     onChange={(e) => setStatus(e.target.value as LibraryStatus)}
                     disabled={isAdding}
@@ -255,9 +301,11 @@ export default function DetailsPage() {
               </div>
             )}
 
+            {actionError && <p role="alert" className="form-error">{actionError}</p>}
+
             {/* Dislike Section */}
             <div className="dislike-section">
-              <h4>Don't recommend this?</h4>
+              <h3>Don't recommend this?</h3>
               {currentDislikedPreference ? (
                 <button 
                   onClick={handleRemoveDislike}
@@ -279,6 +327,17 @@ export default function DetailsPage() {
           </div>
         </div>
       </div>
+      {similar.length > 0 && (
+        <section className="details-similar" aria-labelledby="similar-heading">
+          <h2 id="similar-heading">Similar titles</h2>
+          <div className="content-row">
+            {similar.slice(0, SIMILAR_COUNT).map((item) => {
+              const pref = preferences.find(p => p.externalId === item.externalId && p.contentType === item.contentType)
+              return <ContentCard key={item.externalId} content={item} isDisliked={!!pref} preferenceId={pref?.id} />
+            })}
+          </div>
+        </section>
+      )}
     </div>
   )
 }

@@ -1,11 +1,12 @@
 import { Request, Response } from 'express'
 import { preferencesService } from '../services/preferences.service.js'
+import { AuthRequest } from '../middleware/auth.middleware.js'
 import { logger } from '../lib/logger.js'
 
 export const preferencesController = {
   async getAll(req: Request, res: Response) {
     try {
-      const userId = (req as any).user?.id
+      const userId = (req as AuthRequest).user!.id
       const preferences = await preferencesService.getAll(userId)
 
       res.json({
@@ -24,7 +25,7 @@ export const preferencesController = {
 
   async create(req: Request, res: Response) {
     try {
-      const userId = (req as any).user?.id
+      const userId = (req as AuthRequest).user!.id
       const { externalId, contentType, dislikeReason } = req.body
 
       if (!externalId || !contentType) {
@@ -32,6 +33,14 @@ export const preferencesController = {
           success: false,
           error: 'Missing required fields',
           code: 'MISSING_FIELDS',
+        })
+      }
+
+      if (!['movie', 'tv'].includes(contentType)) {
+        return res.status(400).json({
+          success: false,
+          error: 'contentType must be movie or tv',
+          code: 'VALIDATION_ERROR',
         })
       }
 
@@ -45,8 +54,8 @@ export const preferencesController = {
         success: true,
         data: preference,
       })
-    } catch (error: any) {
-      if (error.code === 'P2002') {
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') {
         return res.status(409).json({
           success: false,
           error: 'Preference already exists',
@@ -64,7 +73,7 @@ export const preferencesController = {
 
   async delete(req: Request, res: Response) {
     try {
-      const userId = (req as any).user?.id
+      const userId = (req as AuthRequest).user!.id
       const { id } = req.params
 
       await preferencesService.delete(id, userId)

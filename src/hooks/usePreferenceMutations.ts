@@ -1,13 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '../services/api'
-import { CreatePreferenceDto } from '../types'
+import { ApiResponse, CreatePreferenceDto, UserPreference } from '../types'
 
 export function usePreferenceMutations() {
   const queryClient = useQueryClient()
 
   const addMutation = useMutation({
     mutationFn: (dto: CreatePreferenceDto) =>
-      api.post<{ success: boolean; data: any }>('/preferences', dto),
+      api.post<ApiResponse<UserPreference>>('/preferences', dto),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['preferences'] })
       queryClient.invalidateQueries({ queryKey: ['recommendations'] })

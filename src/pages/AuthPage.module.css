@@ -1,0 +1,148 @@
+.page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 3rem 1.5rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr);
+  gap: 3rem;
+  align-items: center;
+}
+
+/* The logo file has wide transparent margins, so crop it to the wordmark */
+.logo {
+  display: block;
+  width: 220px;
+  height: 40px;
+  overflow: hidden;
+}
+
+.logo img {
+  width: 285px;
+  margin: -57px 0 0 -32px;
+}
+
+.intro h1 {
+  font-size: clamp(2rem, 4.5vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  margin: 1.5rem 0 1rem;
+  text-wrap: balance;
+}
+
+.lead {
+  color: #d1d5db;
+  font-size: 1.125rem;
+  max-width: 34rem;
+  margin: 0 0 1.75rem;
+}
+
+.primary,
+.secondary {
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary {
+  padding: 0.875rem 2rem;
+  font-size: 1.125rem;
+  background-color: #2563eb;
+  color: white;
+}
+
+.primary:hover:not(:disabled) {
+  background-color: #1d4ed8;
+}
+
+.secondary {
+  padding: 0.75rem;
+  background-color: #374151;
+  color: white;
+}
+
+.secondary:hover:not(:disabled) {
+  background-color: #4b5563;
+}
+
+.primary:disabled,
+.secondary:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.hint {
+  color: #9ca3af;
+  font-size: 0.875rem;
+  margin: 0.75rem 0 0;
+}
+
+.error {
+  color: #fca5a5;
+  margin: 0.75rem 0 0;
+}
+
+.panel {
+  background-color: #1f2937;
+  border-radius: 10px;
+  padding: 1.5rem;
+}
+
+.panel h2 {
+  margin: 0 0 1rem;
+  font-size: 1.25rem;
+}
+
+.panel form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.panel label {
+  display: grid;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #d1d5db;
+}
+
+.panel input {
+  width: 100%;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid #6b7280;
+  border-radius: 6px;
+  background-color: #111827;
+  color: white;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.switch {
+  margin-top: 1rem;
+  padding: 0.25rem 0;
+  background: none;
+  border: none;
+  color: #93c5fd;
+  font: inherit;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.preview {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: auto;
+  border: 1px solid #374151;
+  border-radius: 10px;
+}
+
+@media (max-width: 768px) {
+  .page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+    padding: 1.5rem 1rem;
+  }
+}

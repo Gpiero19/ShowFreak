@@ -1,13 +1,21 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useLibrary } from '../hooks/useLibrary'
 import { usePreferences } from '../hooks/usePreferences'
 import { LibraryStatus, ContentType, SortField, SortOrder } from '../types'
+import { GENRES } from '../genres'
+import { Pagination } from '../components/Pagination'
 import { ContentCard } from '../components/search/ContentCard'
+
+const SORT_OPTIONS = [
+  { value: `${SortField.CREATED_AT}:${SortOrder.DESC}`, label: 'Recently added' },
+  { value: `${SortField.PERSONAL_RATING}:${SortOrder.DESC}`, label: 'Your rating' },
+  { value: `${SortField.VOTE_AVERAGE}:${SortOrder.DESC}`, label: 'TMDB rating' },
+  { value: `${SortField.RELEASE_YEAR}:${SortOrder.DESC}`, label: 'Newest release' },
+  { value: `${SortField.TITLE}:${SortOrder.ASC}`, label: 'Title A–Z' },
+]
 
 export default function LibraryPage() {
   useEffect(() => { document.title = 'ShowFreak — Library' }, [])
-  const navigate = useNavigate()
   const [activeStatuses, setActiveStatuses] = useState<LibraryStatus[]>([])
   const [activeTypes, setActiveTypes] = useState<ContentType[]>([])
   const [showDislikes, setShowDislikes] = useState(false)
@@ -17,6 +25,12 @@ export default function LibraryPage() {
   const [search, setSearch] = useState('')
   const [minImdbRating, setMinImdbRating] = useState('')
   const [minPersonalRating, setMinPersonalRating] = useState('')
+  const [page, setPage] = useState(1)
+
+  // A narrower filter can have fewer pages than the one being viewed
+  useEffect(() => {
+    setPage(1)
+  }, [activeStatuses, activeTypes, genre, sort, order, search, minImdbRating, minPersonalRating])
 
   // When showing dislikes, clear other filters
   useEffect(() => {
@@ -53,15 +67,17 @@ export default function LibraryPage() {
     q: search || undefined,
     minImdbRating: minImdbRating ? parseFloat(minImdbRating) : undefined,
     minPersonalRating: minPersonalRating ? parseFloat(minPersonalRating) : undefined,
-    page: 1,
+    page,
     limit: 20,
   }
 
   const { data, isLoading, error } = useLibrary(libraryParams)
   
   // Fetch dislikes
-  const { data: preferencesData, isLoading: isLoadingDislikes, error: dislikesError } = usePreferences()
-  const dislikes = preferencesData?.data || []
+  const { preferences: dislikes, isLoading: isLoadingDislikes, error: dislikesError } = usePreferences()
+
+  const totalPages = data?.data?.pagination.totalPages ?? 0
+  const hasFilters = !!(activeStatuses.length || activeTypes.length || genre || search || minImdbRating || minPersonalRating)
 
   // Toggle dislike view - clears other filters
   const handleToggleDislikes = () => {
@@ -83,6 +99,7 @@ export default function LibraryPage() {
         <div className="toggle-group">
           <button
             type="button"
+            aria-pressed={activeStatuses.includes(LibraryStatus.WATCHED)}
             className={`toggle-btn ${activeStatuses.includes(LibraryStatus.WATCHED) ? 'active-watched' : ''}`}
             onClick={() => toggleStatus(LibraryStatus.WATCHED)}
           >
@@ -90,6 +107,7 @@ export default function LibraryPage() {
           </button>
           <button
             type="button"
+            aria-pressed={activeStatuses.includes(LibraryStatus.FAVORITE)}
             className={`toggle-btn ${activeStatuses.includes(LibraryStatus.FAVORITE) ? 'active-favorite' : ''}`}
             onClick={() => toggleStatus(LibraryStatus.FAVORITE)}
           >
@@ -97,6 +115,7 @@ export default function LibraryPage() {
           </button>
           <button
             type="button"
+            aria-pressed={activeStatuses.includes(LibraryStatus.WISHLIST)}
             className={`toggle-btn ${activeStatuses.includes(LibraryStatus.WISHLIST) ? 'active-wishlist' : ''}`}
             onClick={() => toggleStatus(LibraryStatus.WISHLIST)}
           >
@@ -104,6 +123,7 @@ export default function LibraryPage() {
           </button>
           <button
             type="button"
+            aria-pressed={showDislikes}
             className={`toggle-btn ${showDislikes ? 'active-dislike' : ''}`}
             onClick={handleToggleDislikes}
             style={{ position: 'relative' }}
@@ -131,6 +151,7 @@ export default function LibraryPage() {
         <div className="toggle-group">
           <button
             type="button"
+            aria-pressed={activeTypes.includes(ContentType.MOVIE)}
             className={`toggle-btn ${activeTypes.includes(ContentType.MOVIE) ? 'active-movie' : ''}`}
             onClick={() => toggleType(ContentType.MOVIE)}
           >
@@ -138,6 +159,7 @@ export default function LibraryPage() {
           </button>
           <button
             type="button"
+            aria-pressed={activeTypes.includes(ContentType.TV)}
             className={`toggle-btn ${activeTypes.includes(ContentType.TV) ? 'active-tv' : ''}`}
             onClick={() => toggleType(ContentType.TV)}
           >
@@ -148,16 +170,45 @@ export default function LibraryPage() {
         <input
           type="text"
           placeholder="Search by title..."
+          aria-label="Search by title"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="filter-input"
           disabled={showDislikes}
         />
 
+        <select
+          aria-label="Genre"
+          value={genre}
+          onChange={(e) => setGenre(e.target.value)}
+          disabled={showDislikes}
+        >
+          <option value="">All genres</option>
+          {GENRES.map(({ id, name }) => (
+            <option key={id} value={id}>{name}</option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Sort by"
+          value={`${sort}:${order}`}
+          onChange={(e) => {
+            const [field, direction] = e.target.value.split(':')
+            setSort(field as SortField)
+            setOrder(direction as SortOrder)
+          }}
+          disabled={showDislikes}
+        >
+          {SORT_OPTIONS.map(({ value, label }) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </select>
+
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <input
             type="number"
-            placeholder="Min IMDb rating"
+            placeholder="Min TMDB rating"
+          aria-label="Min TMDB rating"
             min="0"
             max="10"
             step="0.1"
@@ -170,6 +221,7 @@ export default function LibraryPage() {
           <input
             type="number"
             placeholder="Min your rating"
+          aria-label="Min your rating"
             min="1"
             max="5"
             step="1"
@@ -187,54 +239,21 @@ export default function LibraryPage() {
         isLoadingDislikes ? (
           <p>Loading dislikes...</p>
         ) : dislikesError ? (
-          <p style={{ color: 'red' }}>Error loading dislikes. Please try again.</p>
+          <p role="alert">Error loading dislikes. Please try again.</p>
         ) : dislikes.length > 0 ? (
           <div className="library-content">
-            <p style={{ color: '#6b7280', marginBottom: '1rem' }}>
+            <p style={{ color: '#9ca3af', marginBottom: '1rem' }}>
               Showing {dislikes.length} disliked item{dislikes.length !== 1 ? 's' : ''}. 
               These are excluded from recommendations.
             </p>
-            <div style={{ 
-              display: 'grid', 
-              gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', 
-              gap: '1rem'
-            }}>
+            <div className="content-grid">
               {dislikes.map((pref) => (
-                <div
+                <ContentCard
                   key={pref.id}
-                  className="content-card"
-                  onClick={() => navigate(`/details/${pref.externalId}?type=${pref.contentType}`)}
-                >
-                  {pref.posterPath ? (
-                    <img
-                      src={`https://image.tmdb.org/t/p/w500${pref.posterPath}`}
-                      alt={pref.title ?? pref.externalId}
-                    />
-                  ) : (
-                    <div style={{
-                      backgroundColor: '#374151',
-                      aspectRatio: '2/3',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#6b7280',
-                      fontSize: '0.75rem',
-                    }}>
-                      No image
-                    </div>
-                  )}
-                  <h3 style={{ marginBottom: '0.125rem' }}>
-                    {pref.title ?? pref.externalId}
-                  </h3>
-                  <p style={{ margin: '0 0 0.125rem 0', color: '#9ca3af' }}>
-                    {pref.releaseYear ?? ''} · {pref.contentType === 'movie' ? 'Movie' : 'TV Show'}
-                  </p>
-                  {pref.dislikeReason && (
-                    <p style={{ margin: 0, color: '#6b7280', fontSize: '0.75rem' }}>
-                      {pref.dislikeReason}
-                    </p>
-                  )}
-                </div>
+                  content={{ ...pref, title: pref.title ?? 'Unknown title', voteAverage: null }}
+                  isDisliked
+                  preferenceId={pref.id}
+                />
               ))}
             </div>
           </div>
@@ -251,7 +270,7 @@ export default function LibraryPage() {
           <p>Error loading library</p>
         ) : (
           <div className="library-content">
-            {data?.data.data && data.data.data.length > 0 ? (
+            {data?.data && data.data.data.length > 0 ? (
               <div className="content-grid">
                 {data.data.data.map((item) => {
                   const pref = dislikes.find(p => p.externalId === item.externalId && p.contentType === item.contentType)
@@ -266,8 +285,9 @@ export default function LibraryPage() {
                 })}
               </div>
             ) : (
-              <p>Your library is empty. Add some content to get started!</p>
+              <p>{hasFilters ? 'Nothing in your library matches these filters.' : 'Your library is empty. Add some content to get started!'}</p>
             )}
+            <Pagination label="Library pages" page={page} totalPages={totalPages} onChange={setPage} />
           </div>
         )
       )}

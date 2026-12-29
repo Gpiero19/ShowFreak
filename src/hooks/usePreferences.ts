@@ -18,7 +18,7 @@ export function usePreferences() {
   const addPreference = useMutation({
     mutationFn: (dto: CreatePreferenceDto) => 
       api.post<ApiResponse<UserPreference>>('/preferences', dto),
-    onSuccess: (response) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['preferences'] })
     },
   })

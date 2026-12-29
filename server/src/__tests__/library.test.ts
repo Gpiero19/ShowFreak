@@ -68,6 +68,32 @@ describe('GET /api/library', () => {
     expect(res.body.data.data[0].contentType).toBe('movie')
   })
 
+  it('filters by genre, on its own and combined with a title search', async () => {
+    const { user, token } = await createUser()
+    const drama = await createContentCache({ title: 'Quiet Drama', genres: [18] })
+    const action = await createContentCache({ title: 'Loud Action', genres: [28, 12] })
+    await createLibraryItem(user.id, drama)
+    await createLibraryItem(user.id, action)
+    const titles = async (query: string) => {
+      const res = await request(app).get(`/api/library?${query}`).set('Authorization', `Bearer ${token}`)
+      expect(res.status).toBe(200)
+      return res.body.data.data.map((i: { title: string }) => i.title)
+    }
+
+    expect(await titles('genre=18')).toEqual(['Quiet Drama'])
+    expect(await titles('genre=18&q=loud')).toEqual([])
+  })
+
+  it.each(['genre=drama', 'status=banana', 'type=person', 'page=0', 'limit=abc', 'limit=1000'])(
+    'returns 400 for %s',
+    async (param) => {
+      const { token } = await createUser()
+      const res = await request(app).get(`/api/library?${param}`).set('Authorization', `Bearer ${token}`)
+      expect(res.status).toBe(400)
+      expect(res.body.code).toBe('VALIDATION_ERROR')
+    },
+  )
+
   it('paginates results correctly', async () => {
     const { user, token } = await createUser()
     for (let i = 0; i < 3; i++) {
@@ -203,7 +229,53 @@ describe('POST /api/library', () => {
   })
 })
 
+describe('POST /api/library validation', () => {
+  it('returns 404 CONTENT_NOT_FOUND for content that was never cached', async () => {
+    const { token } = await createUser()
+    const res = await request(app)
+      .post('/api/library')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ externalId: '999999991', contentType: 'movie', status: 'watched' })
+    expect(res.status).toBe(404)
+    expect(res.body.code).toBe('CONTENT_NOT_FOUND')
+  })
+
+  it('returns 400 for an unknown status', async () => {
+    const { token } = await createUser()
+    const content = await createContentCache()
+    const res = await request(app)
+      .post('/api/library')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ externalId: content.externalId, contentType: content.contentType, status: 'banana' })
+    expect(res.status).toBe(400)
+  })
+})
+
 describe('PATCH /api/library/:id', () => {
+  it('saves notes on an unrated item, and clears a rating, when personalRating is null', async () => {
+    const { user, token } = await createUser()
+    const content = await createContentCache()
+    const item = await createLibraryItem(user.id, content, { personalRating: 4 })
+
+    const res = await request(app)
+      .patch(`/api/library/${item.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ personalRating: null, notes: 'Still thinking' })
+
+    expect(res.status).toBe(200)
+    expect(res.body.data).toMatchObject({ personalRating: null, notes: 'Still thinking' })
+  })
+
+  it('returns 400 for an unknown status', async () => {
+    const { user, token } = await createUser()
+    const item = await createLibraryItem(user.id, await createContentCache())
+    const res = await request(app)
+      .patch(`/api/library/${item.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'banana' })
+    expect(res.status).toBe(400)
+  })
+
   it('returns 200 and updates status', async () => {
     const { user, token } = await createUser()
     const content = await createContentCache()

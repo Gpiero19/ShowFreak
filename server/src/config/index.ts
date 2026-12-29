@@ -51,6 +51,7 @@ export const config = {
   },
   server: {
     port: parseInt(process.env.PORT || '3001', 10),
+    trustProxyHops: parseInt(process.env.TRUST_PROXY_HOPS || '0', 10),
     nodeEnv: process.env.NODE_ENV || 'development',
   },
 }

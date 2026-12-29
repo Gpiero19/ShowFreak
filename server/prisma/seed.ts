@@ -98,9 +98,9 @@ const content = [
     overview: 'Seven noble families fight for control of the mythical land of Westeros. Friction between the houses leads to full-scale war. All while a very ancient evil awakens in the farthest north.',
   },
   {
-    externalId: '37854', contentType: 'tv',
-    title: 'Succession', posterPath: '/dB4EDhre2dsC2kxYDavyKWqLQwi.jpg',
-    voteAverage: 8.6, releaseYear: 2018, genres: [18, 35],
+    externalId: '76331', contentType: 'tv',
+    title: 'Succession', posterPath: '/z0XiwdrCQ9yVIr4O0pxzaAYRxdW.jpg',
+    voteAverage: 8.3, releaseYear: 2018, genres: [18, 35],
     overview: 'The Roy family is known for controlling the biggest media and entertainment company in the world. However, their world changes when their father steps down from the company.',
   },
   // ── Disliked content ────────────────────────────────────────────────────────
@@ -111,9 +111,9 @@ const content = [
     overview: 'An ancient struggle between two Cybertronian races, the heroic Autobots and the evil Decepticons, comes to Earth.',
   },
   {
-    externalId: '408409', contentType: 'movie',
-    title: 'The Emoji Movie', posterPath: '/7gLQ30xSVUy6ASfv0pOuQaoE7jD.jpg',
-    voteAverage: 3.4, releaseYear: 2017, genres: [16, 35, 10751],
+    externalId: '378236', contentType: 'movie',
+    title: 'The Emoji Movie', posterPath: '/60bTx5z9zL1AqCjZ0gmWoRMJ6Bb.jpg',
+    voteAverage: 5.3, releaseYear: 2017, genres: [16, 35, 10751],
     overview: 'Gene, a multi-expressional emoji, sets out on a journey to become a normal emoji.',
   },
 ]
@@ -131,15 +131,32 @@ const libraryItems = [
   { externalId: '87108',  contentType: 'tv',    status: 'watched',   personalRating: 5, notes: 'Devastating and important.' },
   { externalId: '1399',   contentType: 'tv',    status: 'watched',   personalRating: 4, notes: 'Seasons 1-4 are perfect.' },
   { externalId: '438631', contentType: 'movie', status: 'favorite',  personalRating: null, notes: null },
-  { externalId: '37854',  contentType: 'tv',    status: 'favorite',  personalRating: null, notes: null },
+  { externalId: '76331',  contentType: 'tv',    status: 'favorite',  personalRating: null, notes: null },
   { externalId: '872585', contentType: 'movie', status: 'wishlist',  personalRating: null, notes: null },
   { externalId: '792307', contentType: 'movie', status: 'wishlist',  personalRating: null, notes: null },
 ]
 
 const dislikes = [
   { externalId: '1858',   contentType: 'movie', dislikeReason: 'too_loud' },
-  { externalId: '408409', contentType: 'movie', dislikeReason: 'poor_quality' },
+  { externalId: '378236', contentType: 'movie', dislikeReason: 'poor_quality' },
 ]
+
+// Earlier seeds paired these ids with the wrong titles (37854 is One Piece, 408409 is The Captain is a Lady).
+const wrongSeeds = [
+  { externalId: '37854', contentType: 'tv', title: 'Succession' },
+  { externalId: '408409', contentType: 'movie', title: 'The Emoji Movie' },
+]
+
+async function removeWrongSeeds(userId: string) {
+  for (const { externalId, contentType, title } of wrongSeeds) {
+    const wrongRow = await prisma.contentCache.findFirst({ where: { externalId, contentType, title } })
+    if (!wrongRow) continue
+    await prisma.libraryItem.deleteMany({ where: { userId, externalId, contentType } })
+    await prisma.userPreference.deleteMany({ where: { userId, externalId, contentType } })
+    // Expire rather than delete: another user's library may reference the row, and TMDB will refresh it.
+    await prisma.contentCache.updateMany({ where: { externalId, contentType }, data: { expiresAt: NOW } })
+  }
+}
 
 async function main() {
   console.log('Seeding demo account...')
@@ -153,6 +170,8 @@ async function main() {
   })
 
   console.log(`Demo user: ${user.email}`)
+
+  await removeWrongSeeds(user.id)
 
   console.log('Seeding content cache...')
   for (const item of content) {

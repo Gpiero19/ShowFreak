@@ -59,13 +59,14 @@ export default function HomePage() {
   return (
     <div className="home-page">
       <section>
-        <h2>Recommended for You</h2>
+        <h1>Recommended for You</h1>
         
         {/* Type toggle buttons */}
         <div className="toggle-group" style={{ marginBottom: '1.5rem' }}>
           <button
             type="button"
             className={`toggle-btn ${activeType === ContentType.MOVIE ? 'active-movie' : ''}`}
+            aria-pressed={activeType === ContentType.MOVIE}
             onClick={() => toggleType(ContentType.MOVIE)}
           >
             Movies
@@ -73,6 +74,7 @@ export default function HomePage() {
           <button
             type="button"
             className={`toggle-btn ${activeType === ContentType.TV ? 'active-tv' : ''}`}
+            aria-pressed={activeType === ContentType.TV}
             onClick={() => toggleType(ContentType.TV)}
           >
             TV Shows
@@ -91,12 +93,12 @@ export default function HomePage() {
                 const cardProps = { content: item, isDisliked: !!pref, preferenceId: pref?.id }
                 if (filteredItems.length === index + 1) {
                   return (
-                    <div ref={lastItemRef} key={item.externalId}>
+                    <div ref={lastItemRef} key={`${item.contentType}:${item.externalId}`}>
                       <ContentCard {...cardProps} />
                     </div>
                   )
                 }
-                return <ContentCard key={item.externalId} {...cardProps} />
+                return <ContentCard key={`${item.contentType}:${item.externalId}`} {...cardProps} />
               })}
             </div>
 

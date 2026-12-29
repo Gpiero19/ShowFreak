@@ -205,3 +205,10 @@
     font-size: 0.8rem;
   }
 }
+
+/* The centered logo needs this space on phones */
+@media (max-width: 480px) {
+  .username {
+    display: none;
+  }
+}

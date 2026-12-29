@@ -22,6 +22,7 @@ export default function Navbar() {
             className={styles.hamburger}
             onClick={() => setMenuOpen(!menuOpen)}
             aria-label="Toggle menu"
+            aria-expanded={menuOpen}
           >
             <span className={`${styles.bar} ${menuOpen ? styles.bar1Open : ''}`} />
             <span className={`${styles.bar} ${menuOpen ? styles.bar2Open : ''}`} />

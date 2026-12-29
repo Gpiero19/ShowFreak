@@ -60,8 +60,8 @@ export interface ContentDetails extends ContentCache {
   tagline: string | null;
   runtime: number | null;
   status: string;
-  voteCount: number;
-  popularity: number;
+  voteCount: number | null;
+  popularity: number | null;
   backdropPath: string | null;
   originalLanguage: string;
   genres: string[];
@@ -92,7 +92,7 @@ export interface LibraryItem {
   posterPath: string | null;
   voteAverage: number | null;
   releaseYear: number | null;
-  genres: string[];
+  genres: number[];
 }
 
 export interface CreateLibraryItemDto {
@@ -175,6 +175,7 @@ export interface Recommendation {
   posterPath: string | null;
   voteAverage: number | null;
   releaseYear: number | null;
-  genres: string[];
-  source: 'genre_preference' | 'watch_history' | 'similar_to' | 'trending';
+  genres: number[];
+  becauseOf?: { title: string; personalRating: number | null };
+  source: 'genre_preference' | 'similar_to' | 'trending';
 }

@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import api from '../services/api'
-import { ApiResponse, LibraryItem } from '../types'
+import { ApiResponse, ContentType, LibraryItem, PaginatedResponse } from '../types'
 
-export function useLibraryItem(externalId: string) {
-  return useQuery<ApiResponse<LibraryItem[]>>({
-    queryKey: ['libraryItem', externalId],
+export function useLibraryItem(externalId: string, type: ContentType) {
+  return useQuery<ApiResponse<PaginatedResponse<LibraryItem>>>({
+    queryKey: ['libraryItem', externalId, type],
     queryFn: async () => {
-      const response = await api.get<ApiResponse<LibraryItem[]>>(`/library?externalId=${externalId}&limit=1`)
+      const response = await api.get<ApiResponse<PaginatedResponse<LibraryItem>>>(
+        `/library?externalId=${externalId}&type=${type}&limit=1`,
+      )
       return response.data
     },
     retry: 1,

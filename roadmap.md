@@ -21,12 +21,13 @@ All 52 planned tasks are done. The full stack is implemented and tested.
 - Search page: debounced search, movie/TV filter, pagination
 - Details page: full metadata, add-to-library actions, similar content
 - Library page: multi-filter (status, genre, type) + multi-sort, title search
-- Preferences page: manage dislikes, dislike from ContentCard / Library
+- Dislikes: managed from the library's Disliked tab, title cards and details page
 - Toast notifications, loading states, error boundaries, responsive layout
 
 **Testing**
-- Backend: 81 passing integration tests across all endpoints (real DB)
-- Frontend: 25 passing component/page unit tests
+- Backend: 108 tests across all endpoints (real DB)
+- Frontend: 33 component and page tests
+- Browser: Playwright covers demo login, recommendations, details, search and token renewal
 
 ---
 
@@ -72,6 +73,4 @@ These are ordered roughly by user value. None are committed yet.
 | Item | Priority |
 |------|----------|
 | `src/` directory contains frontend root files (`index.html`, `vite.config.ts`) — ideally the frontend root should be at project root or a dedicated `frontend/` folder, not inside `src/`. Low priority unless repo structure becomes a pain point. | Low |
-| No end-to-end tests (Playwright/Cypress). Integration tests cover the API; browser-level flows are untested. | Medium |
 | TMDB cache expiry cleanup — expired rows in `content_cache` are never pruned. A periodic cleanup job (cron or pg_cron) would prevent unbounded table growth over time. | Low |
-| `content_cache` stores `expires_at` but the app does not yet re-fetch stale entries on read — it only checks cache existence, not freshness. Staleness handling should be added to `tmdb.service.ts`. | Medium |

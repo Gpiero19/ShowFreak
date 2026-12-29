@@ -2,7 +2,7 @@
 
 **Full-stack web application for discovering, tracking, and getting personalized recommendations for movies and TV shows.**
 
-🔗 **[Live Demo](https://showfreak.canevarigian.dev)** — log in instantly with `demo@showfreak.com` / `demo1234`
+🔗 **[Live Demo](https://showfreak.canevarigian.dev)** — open it and click **Enter demo**, no sign-up needed
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.3-3178C6?logo=typescript)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://reactjs.org/)
@@ -13,16 +13,17 @@
 
 ---
 
-![ShowFreak Library](src/public/ShowFreak-Library.png)
+![ShowFreak recommendations, each naming the watched title it is based on](src/public/preview.webp)
 
 ---
 
 ## Features
 
-- **Smart Search** — Search movies and TV shows via TMDB API with type filtering (movie / TV)
+- **Search** — Debounced search across movies and TV with type filter, paging and exact titles first; the search lives in the URL
 - **Personal Library** — Track content as watched, favorite, or wishlist with personal ratings (1–5 ★) and notes
 - **Filtering & Sorting** — Filter by status, genre, and content type; sort by rating, release year, or date added
-- **Content-Based Recommendations** — Genre-weighted algorithm surfaces personalized suggestions based on your watch history and ratings
+- **Explained Recommendations** — Ranked by how closely they match titles you rated, each with a "Because you rated …" reason
+- **Details** — Runtime, tagline, backdrop and similar titles
 - **Dislike System** — Mark content you dislike to exclude it from recommendations
 - **JWT Authentication** — Secure register/login with refresh token silent renewal
 
@@ -30,13 +31,13 @@
 
 | Layer | Technology |
 |-------|------------|
-| Frontend | React 18, TypeScript, Vite, React Router v6, TanStack Query |
+| Frontend | React 18, TypeScript, Vite, React Router v7, TanStack Query |
 | Backend | Node.js 20, Express, TypeScript (ESM) |
 | Database | PostgreSQL 16 + Prisma ORM |
 | Auth | JWT + bcrypt, refresh token rotation |
 | External API | TMDB API with local content caching |
 | Logging | Pino structured logging, optional Sentry |
-| Testing | Vitest — 81 backend integration tests, 25 frontend unit tests |
+| Testing | Vitest (108 backend, 33 frontend) + Playwright browser tests, all in CI |
 | Deployment | Vercel (frontend) + Render (backend) + Neon (PostgreSQL) |
 
 ## Architecture
@@ -62,7 +63,8 @@ server/                       # Backend — Node.js + Express
 **Key design decisions:**
 - All TMDB metadata is cached in `content_cache` on first fetch — library queries never hit the external API
 - Library filtering and sorting use a single JOIN query against the local cache (no N+1 queries)
-- Recommendation engine weights genres from rated content (5★=3pts, 4★=2pts, 3★=1pt) and queries TMDB discover
+- Recommendation engine weights genres from rated content (5★=3pts, 4★=2pts, 3★=1pt), queries TMDB discover, then ranks results by shared genres with each watched title
+- Access tokens last 15 minutes; a rotating 7-day refresh token renews them silently
 
 ## API
 
@@ -117,10 +119,15 @@ cd .. && npm run dev
 ```bash
 npm run dev             # Start frontend (:5173) + backend (:3001)
 npm run build           # Build both workspaces
-npm run test            # Run all tests
+npm run test            # Run backend and frontend tests
+npm run test:e2e        # Browser tests (first run: npx playwright install chromium)
 npm run typecheck       # TypeScript check across both workspaces
 npm run lint            # ESLint across both workspaces
 ```
+
+## Credits
+
+This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
 
 ## License
 

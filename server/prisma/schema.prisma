@@ -41,6 +41,7 @@ model ContentCache {
   releaseYear   Int?          @map("release_year")
   genres        Json
   overview      String?
+  details       Json?
   cachedAt      DateTime      @default(now()) @map("cached_at") @db.Timestamptz(6)
   expiresAt     DateTime      @map("expires_at") @db.Timestamptz(6)
   library_items LibraryItem[]
