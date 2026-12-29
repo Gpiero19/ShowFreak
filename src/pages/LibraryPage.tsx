@@ -3,7 +3,16 @@ import { useNavigate } from 'react-router-dom'
 import { useLibrary } from '../hooks/useLibrary'
 import { usePreferences } from '../hooks/usePreferences'
 import { LibraryStatus, ContentType, SortField, SortOrder } from '../types'
+import { GENRES } from '../genres'
 import { ContentCard } from '../components/search/ContentCard'
+
+const SORT_OPTIONS = [
+  { value: `${SortField.CREATED_AT}:${SortOrder.DESC}`, label: 'Recently added' },
+  { value: `${SortField.PERSONAL_RATING}:${SortOrder.DESC}`, label: 'Your rating' },
+  { value: `${SortField.VOTE_AVERAGE}:${SortOrder.DESC}`, label: 'TMDB rating' },
+  { value: `${SortField.RELEASE_YEAR}:${SortOrder.DESC}`, label: 'Newest release' },
+  { value: `${SortField.TITLE}:${SortOrder.ASC}`, label: 'Title A–Z' },
+]
 
 export default function LibraryPage() {
   useEffect(() => { document.title = 'ShowFreak — Library' }, [])
@@ -17,6 +26,12 @@ export default function LibraryPage() {
   const [search, setSearch] = useState('')
   const [minImdbRating, setMinImdbRating] = useState('')
   const [minPersonalRating, setMinPersonalRating] = useState('')
+  const [page, setPage] = useState(1)
+
+  // A narrower filter can have fewer pages than the one being viewed
+  useEffect(() => {
+    setPage(1)
+  }, [activeStatuses, activeTypes, genre, sort, order, search, minImdbRating, minPersonalRating])
 
   // When showing dislikes, clear other filters
   useEffect(() => {
@@ -53,15 +68,17 @@ export default function LibraryPage() {
     q: search || undefined,
     minImdbRating: minImdbRating ? parseFloat(minImdbRating) : undefined,
     minPersonalRating: minPersonalRating ? parseFloat(minPersonalRating) : undefined,
-    page: 1,
+    page,
     limit: 20,
   }
 
   const { data, isLoading, error } = useLibrary(libraryParams)
   
   // Fetch dislikes
-  const { data: preferencesData, isLoading: isLoadingDislikes, error: dislikesError } = usePreferences()
-  const dislikes = preferencesData?.data || []
+  const { preferences: dislikes, isLoading: isLoadingDislikes, error: dislikesError } = usePreferences()
+
+  const totalPages = data?.data?.pagination.totalPages ?? 0
+  const hasFilters = !!(activeStatuses.length || activeTypes.length || genre || search || minImdbRating || minPersonalRating)
 
   // Toggle dislike view - clears other filters
   const handleToggleDislikes = () => {
@@ -154,10 +171,37 @@ export default function LibraryPage() {
           disabled={showDislikes}
         />
 
+        <select
+          aria-label="Genre"
+          value={genre}
+          onChange={(e) => setGenre(e.target.value)}
+          disabled={showDislikes}
+        >
+          <option value="">All genres</option>
+          {GENRES.map(({ id, name }) => (
+            <option key={id} value={id}>{name}</option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Sort by"
+          value={`${sort}:${order}`}
+          onChange={(e) => {
+            const [field, direction] = e.target.value.split(':')
+            setSort(field as SortField)
+            setOrder(direction as SortOrder)
+          }}
+          disabled={showDislikes}
+        >
+          {SORT_OPTIONS.map(({ value, label }) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </select>
+
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <input
             type="number"
-            placeholder="Min IMDb rating"
+            placeholder="Min TMDB rating"
             min="0"
             max="10"
             step="0.1"
@@ -251,7 +295,7 @@ export default function LibraryPage() {
           <p>Error loading library</p>
         ) : (
           <div className="library-content">
-            {data?.data.data && data.data.data.length > 0 ? (
+            {data?.data && data.data.data.length > 0 ? (
               <div className="content-grid">
                 {data.data.data.map((item) => {
                   const pref = dislikes.find(p => p.externalId === item.externalId && p.contentType === item.contentType)
@@ -266,7 +310,18 @@ export default function LibraryPage() {
                 })}
               </div>
             ) : (
-              <p>Your library is empty. Add some content to get started!</p>
+              <p>{hasFilters ? 'Nothing in your library matches these filters.' : 'Your library is empty. Add some content to get started!'}</p>
+            )}
+            {totalPages > 1 && (
+              <nav className="pagination" aria-label="Library pages">
+                <button type="button" className="toggle-btn" disabled={page === 1} onClick={() => setPage(page - 1)}>
+                  Previous
+                </button>
+                <span>Page {page} of {totalPages}</span>
+                <button type="button" className="toggle-btn" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
+                  Next
+                </button>
+              </nav>
             )}
           </div>
         )

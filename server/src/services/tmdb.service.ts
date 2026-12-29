@@ -6,6 +6,44 @@ interface TMDBConfig {
   imageBaseURL: string
 }
 
+export type ContentType = 'movie' | 'tv'
+
+export interface TMDBListItem {
+  id: number
+  title?: string
+  name?: string
+  release_date?: string
+  first_air_date?: string
+  poster_path: string | null
+  vote_average: number
+  genre_ids?: number[]
+  overview?: string
+  media_type?: string // only present on /trending and /search/multi
+}
+
+export interface TMDBPage {
+  results?: TMDBListItem[]
+  total_pages?: number
+  total_results?: number
+}
+
+export interface TMDBDetails extends Omit<TMDBListItem, 'genre_ids'> {
+  genres?: { id: number; name: string }[]
+  tagline?: string
+  runtime?: number
+  episode_run_time?: number[]
+  status?: string
+  vote_count?: number
+  popularity?: number
+  backdrop_path?: string | null
+  original_language?: string
+}
+
+export const tmdbTitle = (item: Pick<TMDBListItem, 'title' | 'name'>) => item.title ?? item.name ?? 'Untitled'
+
+export const tmdbYear = (item: Pick<TMDBListItem, 'release_date' | 'first_air_date'>) =>
+  parseInt(item.release_date || item.first_air_date || '', 10) || null
+
 export class TMDBService {
   public client: AxiosInstance
   private imageBaseURL: string
@@ -26,53 +64,46 @@ export class TMDBService {
     return `${this.imageBaseURL}/${size}${path}`
   }
 
-  async searchMovies(query: string, page: number = 1) {
+  async searchMovies(query: string, page: number = 1): Promise<TMDBPage> {
     const response = await this.client.get('/search/movie', {
       params: { query, page },
     })
     return response.data
   }
 
-  async searchTVShows(query: string, page: number = 1) {
+  async searchTVShows(query: string, page: number = 1): Promise<TMDBPage> {
     const response = await this.client.get('/search/tv', {
       params: { query, page },
     })
     return response.data
   }
 
-  async getMovieDetails(id: string) {
+  async getMovieDetails(id: string): Promise<TMDBDetails> {
     const response = await this.client.get(`/movie/${id}`)
     return response.data
   }
 
-  async getTVShowDetails(id: string) {
+  async getTVShowDetails(id: string): Promise<TMDBDetails> {
     const response = await this.client.get(`/tv/${id}`)
     return response.data
   }
 
-  async getSimilarMovies(id: string, page: number = 1) {
+  async getSimilarMovies(id: string, page: number = 1): Promise<TMDBPage> {
     const response = await this.client.get(`/movie/${id}/similar`, {
       params: { page },
     })
     return response.data
   }
 
-  async getSimilarTVShows(id: string, page: number = 1) {
+  async getSimilarTVShows(id: string, page: number = 1): Promise<TMDBPage> {
     const response = await this.client.get(`/tv/${id}/similar`, {
       params: { page },
     })
     return response.data
   }
 
-  async discoverByGenres(genreIds: string | string[], contentType: 'movie' | 'tv') {
-    const response = await this.client.get(`/discover/${contentType}`, {
-      params: { with_genres: Array.isArray(genreIds) ? genreIds.join(',') : genreIds },
-    })
-    return response.data
-  }
-
-  async getTrending(mediaType: 'movie' | 'tv' | 'all' = 'all', timeWindow: 'day' | 'week' = 'week') {
-    const response = await this.client.get(`/trending/${mediaType}/${timeWindow}`)
+  async getTrending(mediaType: 'movie' | 'tv' | 'all' = 'all', timeWindow: 'day' | 'week' = 'week', page: number = 1): Promise<TMDBPage> {
+    const response = await this.client.get(`/trending/${mediaType}/${timeWindow}`, { params: { page } })
     return response.data
   }
 }

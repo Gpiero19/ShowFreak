@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import api from '../services/api'
 import { ApiResponse, PaginatedResponse, LibraryItem, LibraryQueryParams } from '../types'
 
@@ -25,6 +25,7 @@ export function useLibrary(params: LibraryQueryParams = {}) {
       const response = await api.get<ApiResponse<PaginatedResponse<LibraryItem>>>(url)
       return response.data
     },
+    placeholderData: keepPreviousData,
     retry: 1,
     staleTime: 5 * 60 * 1000, // 5 minutes
   })
