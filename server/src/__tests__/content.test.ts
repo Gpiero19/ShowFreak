@@ -63,7 +63,7 @@ beforeEach(() => {
 })
 
 describe('GET /api/content/search', () => {
-  it('returns 200 with merged movie and TV results sorted by vote average', async () => {
+  it('returns 200 with merged movie and TV results', async () => {
     vi.mocked(tmdb.searchMovies).mockResolvedValueOnce({
       results: [mockSearchMovie(1), mockSearchMovie(2)],
     })
@@ -112,6 +112,38 @@ describe('GET /api/content/search', () => {
 })
 
 describe('GET /api/content/search pagination and validation', () => {
+  it('puts an exact title match first, then keeps TMDB relevance order', async () => {
+    vi.mocked(tmdb.searchMovies).mockResolvedValueOnce({
+      results: [{ ...mockSearchMovie(1), title: 'Succession War', vote_average: 9.9 }],
+    })
+    vi.mocked(tmdb.searchTVShows).mockResolvedValueOnce({
+      results: [
+        { ...mockSearchTV(2), name: 'Game of Succession', vote_average: 9.8 },
+        { ...mockSearchTV(3), name: 'Succession', vote_average: 8.3 },
+      ],
+    })
+
+    const res = await request(app).get('/api/content/search?q=succession')
+
+    expect(res.body.data.data.map((i: { title: string }) => i.title)).toEqual([
+      'Succession', 'Succession War', 'Game of Succession',
+    ])
+  })
+
+  it('puts the best-known title first when several share the exact name', async () => {
+    vi.mocked(tmdb.searchMovies).mockResolvedValueOnce({
+      results: [{ ...mockSearchMovie(1), title: 'Succession', vote_count: 2 }],
+    })
+    vi.mocked(tmdb.searchTVShows).mockResolvedValueOnce({
+      results: [{ ...mockSearchTV(2), name: 'Succession', vote_count: 1500 }],
+    })
+
+    const res = await request(app).get('/api/content/search?q=Succession')
+
+    expect(res.body.data.data[0]).toMatchObject({ externalId: '2', contentType: 'tv' })
+    expect(res.body.data.data[0]).not.toHaveProperty('votes')
+  })
+
   it('returns page 2 results for a single content type', async () => {
     vi.mocked(tmdb.searchMovies).mockResolvedValueOnce({
       results: [mockSearchMovie(21), mockSearchMovie(22)],
@@ -133,6 +165,19 @@ describe('GET /api/content/search pagination and validation', () => {
 })
 
 describe('GET /api/content/:id', () => {
+  it('fetches full details for a row that only search has cached, then keeps them', async () => {
+    vi.mocked(tmdb.searchMovies).mockResolvedValueOnce({ results: [mockSearchMovie(561)] })
+    await request(app).get('/api/content/search?q=movie&type=movie')
+    vi.mocked(tmdb.getMovieDetails).mockResolvedValueOnce(mockMovieDetails(561))
+
+    const first = await request(app).get('/api/content/561?type=movie')
+    const second = await request(app).get('/api/content/561?type=movie')
+
+    expect(first.body.data).toMatchObject({ runtime: 132, tagline: 'A great tagline.', backdropPath: '/backdrop561.jpg' })
+    expect(second.body.data).toEqual(first.body.data)
+    expect(vi.mocked(tmdb.getMovieDetails)).toHaveBeenCalledTimes(1)
+  })
+
   it('returns genre names, not ids, when served from cache', async () => {
     vi.mocked(tmdb.getMovieDetails).mockResolvedValueOnce(mockMovieDetails(560))
     await request(app).get('/api/content/560?type=movie')

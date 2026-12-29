@@ -16,6 +16,7 @@ export interface TMDBListItem {
   first_air_date?: string
   poster_path: string | null
   vote_average: number
+  vote_count?: number
   genre_ids?: number[]
   overview?: string
   media_type?: string // only present on /trending and /search/multi
@@ -88,15 +89,16 @@ export class TMDBService {
     return response.data
   }
 
+  // TMDB's /similar matches loosely on keywords; /recommendations is based on what people watch together
   async getSimilarMovies(id: string, page: number = 1): Promise<TMDBPage> {
-    const response = await this.client.get(`/movie/${id}/similar`, {
+    const response = await this.client.get(`/movie/${id}/recommendations`, {
       params: { page },
     })
     return response.data
   }
 
   async getSimilarTVShows(id: string, page: number = 1): Promise<TMDBPage> {
-    const response = await this.client.get(`/tv/${id}/similar`, {
+    const response = await this.client.get(`/tv/${id}/recommendations`, {
       params: { page },
     })
     return response.data

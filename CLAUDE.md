@@ -14,6 +14,7 @@ npm run build            # Build both workspaces
 npm run test             # Run all tests (backend + frontend)
 npm run test:backend     # Vitest integration tests in server/
 npm run test:frontend    # Vitest unit tests in src/
+npm run test:e2e         # Playwright browser tests (TMDB stubbed, uses the test database)
 npm run typecheck        # tsc --noEmit on both workspaces
 npm run lint             # ESLint on both workspaces
 npm run clean:ports      # Kill processes on :3000 :3001 :5173 :5174
@@ -87,7 +88,7 @@ WHERE li.user_id = $1
 ```
 
 **Recommendation Weights**
-Genre weights: 5★ = 3 pts, 4★ = 2 pts, 3★ = 1 pt, unrated = 0.5 pts. Weights are kept separately for movies and TV; the top 3 genres of each go to TMDB discover (any match, minimum 500 votes). Disliked and library titles are removed from the results. Falls back to trending when library is empty.
+Genre weights: 5★ = 3 pts, 4★ = 2 pts, 3★ = 1 pt, unrated = 0.5 pts. Weights are kept separately for movies and TV; the top 3 genres of each go to TMDB discover (any match, minimum 500 votes). Disliked and library titles are removed from the results. Each TMDB page is ranked by closeness to a watched title (shared genres × rating weight), then by vote average; that title is returned as `becauseOf`. Falls back to trending when library is empty.
 
 **Singletons**
 `server/src/lib/prisma.ts` and `server/src/lib/tmdb.ts` export shared singletons. Never instantiate `PrismaClient` or `TMDBService` directly in services.
@@ -127,7 +128,7 @@ All list responses: `{ success: true, data: { data: T[], pagination: { page, lim
 | Table | Key columns |
 |-------|-------------|
 | `users` | `id UUID PK`, `email UNIQUE`, `password_hash`, `username UNIQUE` |
-| `content_cache` | `external_id PK`, `content_type`, `title`, `poster_path`, `vote_average`, `release_year`, `genres JSONB`, `expires_at` |
+| `content_cache` | `external_id PK`, `content_type`, `title`, `poster_path`, `vote_average`, `release_year`, `genres JSONB`, `details JSONB` (null until the details page is opened), `expires_at` |
 | `library_items` | `id UUID PK`, `user_id FK`, `external_id FK→content_cache`, `status (watched\|favorite\|wishlist)`, `personal_rating (1-5)`, `notes`, `watched_at` — UNIQUE(user_id, external_id) |
 | `user_preferences` | `id UUID PK`, `user_id FK`, `external_id`, `content_type`, `dislike_reason` |
 
@@ -141,7 +142,7 @@ GIN index on `content_cache.genres` for JSONB array queries (`@>`).
 # server/.env
 DATABASE_URL="postgresql://user:pass@localhost:5432/showfreak"
 JWT_SECRET="min-32-char-secret"
-JWT_EXPIRES_IN="7d"
+JWT_EXPIRES_IN="15m"   # access token; the 7-day refresh token renews it silently
 TMDB_API_KEY="your-tmdb-api-key"
 TMDB_BASE_URL="https://api.themoviedb.org/3"
 TMDB_IMAGE_BASE="https://image.tmdb.org/t/p"

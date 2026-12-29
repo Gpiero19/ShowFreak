@@ -309,7 +309,7 @@ describe('filtering and sorting', () => {
     expect(ids).toContain('888')
   })
 
-  it('returns results sorted by vote_average descending', async () => {
+  it('sorts equally close matches by vote_average descending', async () => {
     vi.mocked(prisma.libraryItem.findMany).mockResolvedValue([
       libItem({ externalId: '1', genres: [28] }),
     ])
@@ -417,5 +417,40 @@ describe('pagination', () => {
     expect(page2.items).toHaveLength(2)
     expect(page3.items).toHaveLength(0)
     expect(vi.mocked(tmdb.getTrending)).not.toHaveBeenCalled()
+  })
+})
+
+describe('explanations', () => {
+  it('names the closest watched title of the same type', async () => {
+    const watched = (externalId: string, title: string, genres: number[], contentType: 'movie' | 'tv' = 'movie') => {
+      const item = libItem({ externalId, genres, contentType, personalRating: 5 })
+      return { ...item, content_cache: { ...item.content_cache, title } }
+    }
+    vi.mocked(prisma.libraryItem.findMany).mockResolvedValue([
+      watched('1', 'Broad Match', [28, 18, 80, 12]),
+      watched('2', 'Close Match', [28]),
+      watched('3', 'Same Genre, Wrong Type', [28], 'tv'),
+    ])
+    vi.mocked(tmdb.client.get).mockImplementation(async (path) => ({
+      data: { results: path === '/discover/movie' ? [discoverItem({ id: 900 })] : [] },
+    }))
+
+    const result = await recommendationService.getRecommendations(USER_ID, 5)
+
+    expect(result.items[0].becauseOf).toEqual({ title: 'Close Match', personalRating: 5 })
+  })
+
+  it('ranks a closer genre match above a higher-rated but looser one', async () => {
+    vi.mocked(prisma.libraryItem.findMany).mockResolvedValue([
+      libItem({ externalId: '1', genres: [18, 80], personalRating: 5 }),
+    ])
+    mockDiscover([
+      { ...discoverItem({ id: 10, voteAverage: 9.5 }), genre_ids: [18, 10751] },
+      { ...discoverItem({ id: 20, voteAverage: 8.0 }), genre_ids: [18, 80] },
+    ])
+
+    const result = await recommendationService.getRecommendations(USER_ID, 5)
+
+    expect(result.items.map(i => i.externalId)).toEqual(['20', '10'])
   })
 })

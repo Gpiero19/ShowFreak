@@ -1,6 +1,7 @@
 import { Request, Response } from 'express'
 import { recommendationService } from '../services/recommendation.service.js'
 import { AuthRequest } from '../middleware/auth.middleware.js'
+import { cacheListItems } from '../lib/contentCache.js'
 import { logger } from '../lib/logger.js'
 
 export const recommendationController = {
@@ -20,7 +21,7 @@ export const recommendationController = {
       }
 
       const result = await recommendationService.getRecommendations(userId, limit, basedOn, page)
-      await recommendationService.cacheItems(result.items)
+      await cacheListItems(result.items)
 
       return res.json({
         success: true,

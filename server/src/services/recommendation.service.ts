@@ -13,6 +13,15 @@ interface RecommendationItem {
   releaseYear: number | null
   genres: number[]
   source: Source
+  /** The library title that best explains this pick, by shared genres and how highly it was rated. */
+  becauseOf?: { title: string; personalRating: number | null }
+}
+
+interface WatchedItem {
+  contentType: string
+  title: string
+  personalRating: number | null
+  genres: number[]
 }
 
 interface Chunk {
@@ -24,7 +33,6 @@ const MIN_VOTE_AVERAGE = 6
 // Without a floor, vote_average.desc surfaces unknown titles with a single 10/10 vote.
 const MIN_VOTE_COUNT = 500
 const MAX_TMDB_PAGES = 25
-const CACHE_TTL_MS = 60 * 60 * 1000
 
 const keyOf = (item: { contentType: string; externalId: string }) => `${item.contentType}:${item.externalId}`
 
@@ -44,6 +52,23 @@ function ratingWeight(rating: number | null): number {
   if (rating === 4) return 2
   if (rating === 3) return 1
   return 0.5
+}
+
+function closestMatch(item: RecommendationItem, watched: WatchedItem[]) {
+  let best: WatchedItem | undefined
+  let bestScore = 0
+  for (const candidate of watched) {
+    if (candidate.contentType !== item.contentType) continue
+    const shared = candidate.genres.filter(id => item.genres.includes(id)).length
+    const combined = new Set([...candidate.genres, ...item.genres]).size
+    // Share of genres in common, so a broad title does not end up explaining everything
+    const score = (shared / combined) * ratingWeight(candidate.personalRating)
+    if (score > bestScore) {
+      best = candidate
+      bestScore = score
+    }
+  }
+  return { score: bestScore, becauseOf: best && { title: best.title, personalRating: best.personalRating } }
 }
 
 /**
@@ -103,11 +128,17 @@ export const recommendationService = {
 
     // Movie and TV genre ids differ (e.g. Action is 28 vs 10759), so each type gets its own weights.
     const weights: Record<ContentType, Record<string, number>> = { movie: {}, tv: {} }
-    for (const { status, personalRating, contentType, content_cache } of libraryItems) {
-      if (status !== 'watched' || (contentType !== 'movie' && contentType !== 'tv')) continue
-      const genres = Array.isArray(content_cache.genres) ? content_cache.genres : []
-      for (const genreId of genres) {
-        const id = String(genreId)
+    const watched: WatchedItem[] = libraryItems
+      .filter(item => item.status === 'watched')
+      .map(({ contentType, personalRating, content_cache }) => ({
+        contentType,
+        title: content_cache.title,
+        personalRating,
+        genres: Array.isArray(content_cache.genres) ? content_cache.genres.map(Number) : [],
+      }))
+    for (const { contentType, personalRating, genres } of watched) {
+      if (contentType !== 'movie' && contentType !== 'tv') continue
+      for (const id of genres) {
         weights[contentType][id] = (weights[contentType][id] ?? 0) + ratingWeight(personalRating)
       }
     }
@@ -142,9 +173,14 @@ export const recommendationService = {
         return {
           items: responses
             .flatMap(({ data }, i) =>
-              (data.results ?? []).map(item => toItem(item, queries[i].type, 'genre_preference')),
+              (data.results ?? []).map(result => {
+                const item = toItem(result, queries[i].type, 'genre_preference')
+                const { score, becauseOf } = closestMatch(item, watched)
+                return { score, item: { ...item, becauseOf } }
+              }),
             )
-            .sort((a, b) => (b.voteAverage ?? 0) - (a.voteAverage ?? 0)),
+            .sort((a, b) => b.score - a.score || (b.item.voteAverage ?? 0) - (a.item.voteAverage ?? 0))
+            .map(({ item }) => item),
           isLast: responses.every(({ data }) => isLastPage(data, tmdbPage)),
         }
       },
@@ -212,14 +248,5 @@ export const recommendationService = {
     )
 
     return toResult(items, 'trending', page, limit)
-  },
-
-  /** Lets the library and dislikes pages show a title for items added straight from a recommendation card. */
-  async cacheItems(items: RecommendationItem[]) {
-    const expiresAt = new Date(Date.now() + CACHE_TTL_MS)
-    await prisma.contentCache.createMany({
-      data: items.map(({ source: _source, ...item }) => ({ ...item, expiresAt })),
-      skipDuplicates: true,
-    })
   },
 }

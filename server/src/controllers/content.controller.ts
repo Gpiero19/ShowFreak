@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '../lib/prisma.js'
 import { tmdb } from '../lib/tmdb.js'
 import { logger } from '../lib/logger.js'
+import { cacheListItems } from '../lib/contentCache.js'
 import { genreNames } from '../lib/genres.js'
 import { tmdbTitle, tmdbYear } from '../services/tmdb.service.js'
 
@@ -20,6 +21,17 @@ interface ContentItemBase {
   releaseYear: number | null
   genres: number[]
   overview: string
+}
+
+// A type alias, not an interface: Prisma's Json input needs an implicit index signature
+type ExtraDetails = {
+  tagline: string | null
+  runtime: number | null
+  status: string
+  voteCount: number | null
+  popularity: number | null
+  backdropPath: string | null
+  originalLanguage: string
 }
 
 export const contentController = {
@@ -48,7 +60,7 @@ export const contentController = {
       const contentTypes: ('movie' | 'tv')[] = type ? [type] : ['movie', 'tv']
       let total = 0
       let totalPages = 0
-      const allResults: ContentItemBase[] = []
+      const allResults: (ContentItemBase & { rank: number; votes: number })[] = []
       const cacheUpserts: Parameters<typeof prisma.contentCache.upsert>[0][] = []
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
 
@@ -61,7 +73,7 @@ export const contentController = {
         total += data.total_results ?? data.results?.length ?? 0
         totalPages = Math.max(totalPages, data.total_pages ?? 1)
 
-        for (const item of data.results ?? []) {
+        for (const [rank, item] of (data.results ?? []).entries()) {
           const releaseYear = tmdbYear(item)
           const cachePayload = {
             title: tmdbTitle(item),
@@ -81,6 +93,8 @@ export const contentController = {
           })
 
           allResults.push({
+            rank,
+            votes: item.vote_count ?? 0,
             externalId: item.id.toString(),
             contentType,
             title: tmdbTitle(item),
@@ -95,13 +109,20 @@ export const contentController = {
 
       await prisma.$transaction(cacheUpserts.map(args => prisma.contentCache.upsert(args)))
 
-      // Sort results by vote average (descending)
-      allResults.sort((a, b) => (b.voteAverage || 0) - (a.voteAverage || 0))
+      // Exact titles first, best known on top, then TMDB's own relevance order with movies and TV interleaved
+      const wanted = query.trim().toLowerCase()
+      const isExact = (title: string) => title.toLowerCase() === wanted
+      allResults.sort(
+        (a, b) =>
+          Number(isExact(b.title)) - Number(isExact(a.title)) ||
+          (isExact(a.title) ? b.votes - a.votes : 0) ||
+          a.rank - b.rank,
+      )
 
       return res.json({
         success: true,
         data: {
-          data: allResults,
+          data: allResults.map(({ rank: _rank, votes: _votes, ...item }) => item),
           pagination: {
             page,
             limit: 20 * contentTypes.length, // TMDB returns fixed pages of 20 per type
@@ -135,17 +156,12 @@ export const contentController = {
 
       const contentType = type as 'movie' | 'tv'
 
-      // Check cache first — skip TMDB if we have a fresh entry with overview
-      const cached = await prisma.contentCache.findFirst({
-        where: {
-          externalId: id,
-          contentType,
-          expiresAt: { gt: new Date() },
-          overview: { not: null },
-        },
+      const cached = await prisma.contentCache.findUnique({
+        where: { externalId_contentType: { externalId: id, contentType } },
       })
 
-      if (cached) {
+      // Rows written by search or recommendations have no details, so they still need a TMDB call
+      if (cached?.details && cached.expiresAt > new Date()) {
         return res.json({
           success: true,
           data: {
@@ -157,13 +173,7 @@ export const contentController = {
             releaseYear: cached.releaseYear,
             genres: genreNames(cached.genres),
             overview: cached.overview ?? '',
-            tagline: null,
-            runtime: null,
-            status: '',
-            voteCount: null,
-            popularity: null,
-            backdropPath: null,
-            originalLanguage: '',
+            ...(cached.details as ExtraDetails),
           },
         })
       }
@@ -174,35 +184,34 @@ export const contentController = {
         : tmdb.getTVShowDetails(id)
       )
 
-      const genreIds = data.genres?.map(g => g.id) || []
-      const names = data.genres?.map(g => g.name) || []
-      const releaseYear = tmdbYear(data)
-      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
+      const details: ExtraDetails = {
+        tagline: data.tagline || null,
+        runtime: data.runtime || data.episode_run_time?.[0] || null,
+        status: data.status || '',
+        voteCount: data.vote_count ?? null,
+        popularity: data.popularity ?? null,
+        backdropPath: data.backdrop_path ?? null,
+        originalLanguage: data.original_language || '',
+      }
+      const summary = {
+        title: tmdbTitle(data),
+        posterPath: data.poster_path,
+        voteAverage: data.vote_average,
+        releaseYear: tmdbYear(data),
+        overview: data.overview || '',
+      }
+      const cacheRow = {
+        ...summary,
+        genres: data.genres?.map(g => g.id) ?? [],
+        details,
+        cachedAt: new Date(),
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      }
 
       await prisma.contentCache.upsert({
         where: { externalId_contentType: { externalId: id, contentType } },
-        update: {
-          title: tmdbTitle(data),
-          posterPath: data.poster_path,
-          voteAverage: data.vote_average,
-          releaseYear,
-          genres: genreIds,
-          overview: data.overview || '',
-          cachedAt: new Date(),
-          expiresAt,
-        },
-        create: {
-          externalId: id,
-          contentType,
-          title: tmdbTitle(data),
-          posterPath: data.poster_path,
-          voteAverage: data.vote_average,
-          releaseYear,
-          genres: genreIds,
-          overview: data.overview || '',
-          cachedAt: new Date(),
-          expiresAt,
-        },
+        update: cacheRow,
+        create: { externalId: id, contentType, ...cacheRow },
       })
 
       return res.json({
@@ -210,19 +219,9 @@ export const contentController = {
         data: {
           externalId: id,
           contentType,
-          title: tmdbTitle(data),
-          posterPath: data.poster_path,
-          voteAverage: data.vote_average,
-          releaseYear,
-          genres: names,
-          overview: data.overview || '',
-          tagline: data.tagline,
-          runtime: data.runtime || data.episode_run_time?.[0] || null,
-          status: data.status || '',
-          voteCount: data.vote_count,
-          popularity: data.popularity,
-          backdropPath: data.backdrop_path,
-          originalLanguage: data.original_language || '',
+          ...summary,
+          genres: data.genres?.map(g => g.name) ?? [],
+          ...details,
         },
       })
     } catch (error) {
@@ -270,8 +269,10 @@ export const contentController = {
         posterPath: item.poster_path,
         voteAverage: item.vote_average,
         releaseYear: tmdbYear(item),
+        genres: item.genre_ids ?? [],
         overview: item.overview || '',
       }))
+      await cacheListItems(results)
 
       return res.json({
         success: true,
