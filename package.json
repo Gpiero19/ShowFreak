@@ -16,14 +16,16 @@
     "test": "npm run test --workspace=server && npm run test --workspace=src",
     "test:backend": "npm run test --workspace=server",
     "test:frontend": "npm run test --workspace=src",
+    "test:e2e": "playwright test",
     "test:coverage": "npm run test:coverage --workspace=server && npm run test:coverage --workspace=src",
-    "lint": "npm run lint --workspaces",
-    "typecheck": "npm run typecheck --workspaces",
+    "lint": "npm run lint --workspaces && eslint e2e playwright.config.ts --max-warnings 0",
+    "typecheck": "npm run typecheck --workspaces && tsc -p e2e",
     "clean:ports": "lsof -ti :3000,3001,5173,5174 | xargs -r kill -9",
     "dev:clean": "npm run clean:ports && npm run dev"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "concurrently": "^8.2.2",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
