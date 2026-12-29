@@ -1,12 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { LibraryStatus } from '../types'
+import { useQuery } from '@tanstack/react-query'
+import { ContentType, LibraryStatus } from '../types'
 import api from '../services/api'
 import { 
   ApiResponse, 
-  ContentDetails, 
-  LibraryItem 
+  ContentDetails
 } from '../types'
 import { useLibraryMutations } from '../hooks/useLibraryMutations'
 import { usePreferenceMutations } from '../hooks/usePreferenceMutations'
@@ -17,9 +16,7 @@ export default function DetailsPage() {
   useEffect(() => { document.title = 'ShowFreak — Details' }, [])
   const { id } = useParams()
   const [searchParams] = useSearchParams()
-  const type = searchParams.get('type') as 'movie' | 'tv' || 'movie'
-  
-  const queryClient = useQueryClient()
+  const type = searchParams.get('type') === ContentType.TV ? ContentType.TV : ContentType.MOVIE
   
   // Fetch content details
   const { data: contentData, isLoading: isLoadingContent, error: contentError } = useQuery<ApiResponse<ContentDetails>>({
@@ -33,17 +30,17 @@ export default function DetailsPage() {
   })
 
   // Fetch user's library item for this content (if exists)
-  const { data: libraryData, refetch: refetchLibrary } = useLibraryItem(id || '')
+  const { data: libraryData, refetch: refetchLibrary } = useLibraryItem(id || '', type)
 
   // Mutations
   const { addToLibrary, updateLibraryItem, removeFromLibrary, isAdding, isUpdating, isDeleting } = useLibraryMutations()
   const { addDislike, removeDislike, isAdding: isAddingDislike, isRemoving: isRemovingDislike } = usePreferenceMutations()
 
   // Fetch user's preferences to check if content is disliked
-  const { data: preferencesData } = usePreferences()
+  const { preferences } = usePreferences()
 
   // Check if current content is disliked
-  const currentDislikedPreference = preferencesData?.data?.find(
+  const currentDislikedPreference = preferences.find(
     (pref) => pref.externalId === id && pref.contentType === type
   )
 
@@ -51,6 +48,7 @@ export default function DetailsPage() {
   const [status, setStatus] = useState<LibraryStatus>(LibraryStatus.WATCHED)
   const [rating, setRating] = useState<number>(0)
   const [notes, setNotes] = useState('')
+  const [actionError, setActionError] = useState('')
   const [hoveredStar, setHoveredStar] = useState(0)
 
   const content = contentData?.data
@@ -67,6 +65,7 @@ export default function DetailsPage() {
 
    const handleAddToLibrary = async () => {
     if (!id || !content) return
+    setActionError('')
     try {
       await addToLibrary({
         externalId: id,
@@ -76,11 +75,13 @@ export default function DetailsPage() {
       await refetchLibrary()
     } catch (error) {
       console.error('Failed to add to library:', error)
+      setActionError('Failed to add to library. Please try again.')
     }
   }
 
   const handleUpdateLibrary = async () => {
     if (!libraryItem) return
+    setActionError('')
     try {
       await updateLibraryItem({
         id: libraryItem.id,
@@ -91,11 +92,13 @@ export default function DetailsPage() {
       await refetchLibrary()
     } catch (error) {
       console.error('Failed to update library item:', error)
+      setActionError('Failed to update library item. Please try again.')
     }
   }
 
   const handleRemoveFromLibrary = async () => {
     if (!libraryItem) return
+    setActionError('')
     try {
       await removeFromLibrary(libraryItem.id)
       await refetchLibrary()
@@ -104,11 +107,13 @@ export default function DetailsPage() {
       setNotes('')
     } catch (error) {
       console.error('Failed to remove from library:', error)
+      setActionError('Failed to remove from library. Please try again.')
     }
   }
 
   const handleAddDislike = async () => {
     if (!id) return
+    setActionError('')
     try {
       await addDislike({
         externalId: id,
@@ -116,15 +121,18 @@ export default function DetailsPage() {
       })
     } catch (error) {
       console.error('Failed to add dislike:', error)
+      setActionError('Failed to add dislike. Please try again.')
     }
   }
 
    const handleRemoveDislike = async () => {
      if (!currentDislikedPreference) return
+     setActionError('')
      try {
        await removeDislike(currentDislikedPreference.id)
      } catch (error) {
        console.error('Failed to remove dislike:', error)
+       setActionError('Failed to remove dislike. Please try again.')
      }
    }
 
@@ -189,6 +197,7 @@ export default function DetailsPage() {
                       <button
                         key={star}
                         type="button"
+                        aria-label={`Rate ${star} out of 5`}
                         className={`star ${star <= (hoveredStar || rating) ? 'filled' : ''}`}
                         onClick={() => setRating(star)}
                         onMouseEnter={() => setHoveredStar(star)}
@@ -254,6 +263,8 @@ export default function DetailsPage() {
                 </button>
               </div>
             )}
+
+            {actionError && <p role="alert" className="form-error">{actionError}</p>}
 
             {/* Dislike Section */}
             <div className="dislike-section">

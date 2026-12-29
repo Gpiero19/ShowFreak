@@ -6,13 +6,8 @@ import { ContentCard } from '../components/search/ContentCard'
 import { ApiResponse, PaginatedResponse, ContentSearchResult } from '../types'
 import { usePreferences } from '../hooks/usePreferences'
 
-interface SearchResponseData {
-  data: PaginatedResponse<ContentSearchResult>
-}
-
 export default function SearchPage() {
   useEffect(() => { document.title = 'ShowFreak — Search' }, [])
-  const [query, setQuery] = useState('')
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   
@@ -66,13 +61,13 @@ export default function SearchPage() {
         <p>Error loading search results</p>
       ) : formQuery ? (
         <div className="search-results">
-          {data?.data.data && data.data.data.length > 0 ? (
+          {data?.data && data.data.data.length > 0 ? (
             <div className="content-grid">
               {data.data.data.map((item) => {
                 const pref = preferences.find(p => p.externalId === item.externalId && p.contentType === item.contentType)
                 return (
                   <ContentCard
-                    key={item.externalId}
+                    key={`${item.contentType}:${item.externalId}`}
                     content={item}
                     isDisliked={!!pref}
                     preferenceId={pref?.id}

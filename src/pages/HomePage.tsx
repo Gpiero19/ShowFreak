@@ -91,12 +91,12 @@ export default function HomePage() {
                 const cardProps = { content: item, isDisliked: !!pref, preferenceId: pref?.id }
                 if (filteredItems.length === index + 1) {
                   return (
-                    <div ref={lastItemRef} key={item.externalId}>
+                    <div ref={lastItemRef} key={`${item.contentType}:${item.externalId}`}>
                       <ContentCard {...cardProps} />
                     </div>
                   )
                 }
-                return <ContentCard key={item.externalId} {...cardProps} />
+                return <ContentCard key={`${item.contentType}:${item.externalId}`} {...cardProps} />
               })}
             </div>
 

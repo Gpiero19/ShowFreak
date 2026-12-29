@@ -25,7 +25,7 @@ export function ContentCard({ content, isDisliked = false, preferenceId }: Conte
       } else {
         await addDislike({ externalId: contentExternalId, contentType })
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error('Dislike action failed:', error)
     }
   }
@@ -40,11 +40,13 @@ export function ContentCard({ content, isDisliked = false, preferenceId }: Conte
       onClick={handleCardClick}
     >
       <div style={{ position: 'relative' }}>
-        {content.posterPath && (
+        {content.posterPath ? (
           <img
             src={`https://image.tmdb.org/t/p/w500${content.posterPath}`}
             alt={content.title}
           />
+        ) : (
+          <div className="poster-placeholder">No image</div>
         )}
         {content.voteAverage && (
           <div style={{
@@ -82,6 +84,7 @@ export function ContentCard({ content, isDisliked = false, preferenceId }: Conte
             justifyContent: 'center',
             zIndex: 2,
           }}
+          aria-label={isDisliked ? `Remove ${content.title} from dislikes` : `Dislike ${content.title}`}
           title={isDisliked ? 'Remove from dislikes' : 'Add to dislikes'}
         >
           ×

@@ -92,7 +92,7 @@ export interface LibraryItem {
   posterPath: string | null;
   voteAverage: number | null;
   releaseYear: number | null;
-  genres: string[];
+  genres: number[];
 }
 
 export interface CreateLibraryItemDto {
@@ -175,6 +175,6 @@ export interface Recommendation {
   posterPath: string | null;
   voteAverage: number | null;
   releaseYear: number | null;
-  genres: string[];
-  source: 'genre_preference' | 'watch_history' | 'similar_to' | 'trending';
+  genres: number[];
+  source: 'genre_preference' | 'similar_to' | 'trending';
 }

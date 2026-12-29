@@ -35,8 +35,8 @@ export default function AuthPage() {
         showMessage('Registration successful! Welcome!', 'success')
         setTimeout(() => navigate('/'), 1000)
       }
-    } catch (error: any) {
-      const errorMsg = error.response?.data?.error || 'Authentication failed. Please try again.'
+    } catch (error) {
+      const errorMsg = (error as { response?: { data?: { error?: string } } }).response?.data?.error || 'Authentication failed. Please try again.'
       showMessage(errorMsg, 'error')
     }
   }
