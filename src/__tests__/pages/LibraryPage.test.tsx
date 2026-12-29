@@ -45,6 +45,7 @@ beforeEach(() => {
   libraryItems = [libraryItem]
   vi.mocked(api.get).mockImplementation(async (url: string) => {
     if (url.startsWith('/preferences')) return { data: { success: true, data: [dislike] } }
+    if (url.includes('/similar')) return { data: { success: true, data: [] } }
     if (url.startsWith('/content')) return { data: { success: true, data: details } }
     return {
       data: {

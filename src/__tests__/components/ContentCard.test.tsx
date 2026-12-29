@@ -1,17 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { ContentCard } from '../../components/search/ContentCard'
 import { ContentType, LibraryStatus } from '../../types'
 
-const mockNavigate = vi.fn()
 const mockAddDislike = vi.fn().mockResolvedValue(undefined)
 const mockRemoveDislike = vi.fn().mockResolvedValue(undefined)
-
-vi.mock('react-router-dom', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-router-dom')>()
-  return { ...actual, useNavigate: () => mockNavigate }
-})
 
 vi.mock('../../hooks/usePreferenceMutations', () => ({
   usePreferenceMutations: () => ({
@@ -33,7 +28,7 @@ const baseContent = {
 }
 
 const renderCard = (props: Record<string, unknown> = {}) =>
-  render(<ContentCard content={baseContent} {...props} />)
+  render(<ContentCard content={baseContent} {...props} />, { wrapper: MemoryRouter })
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -42,14 +37,14 @@ beforeEach(() => {
 describe('ContentCard', () => {
   it('renders the poster image with the correct src', () => {
     renderCard()
-    const img = screen.getByAltText('Fight Club') as HTMLImageElement
+    const img = document.querySelector('img')!
     expect(img.src).toContain('/poster.jpg')
   })
 
   it('renders the title and release year', () => {
     renderCard()
     expect(screen.getByText('Fight Club')).toBeTruthy()
-    expect(screen.getByText('1999')).toBeTruthy()
+    expect(screen.getByText(/1999/)).toBeTruthy()
   })
 
   it('renders a vote average badge when voteAverage is set', () => {
@@ -75,7 +70,7 @@ describe('ContentCard', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     }
-    render(<ContentCard content={libraryItem} />)
+    render(<ContentCard content={libraryItem} />, { wrapper: MemoryRouter })
     expect(screen.getByText(/Your rating: 4/)).toBeTruthy()
   })
 
@@ -112,21 +107,13 @@ describe('ContentCard', () => {
     expect(mockAddDislike).not.toHaveBeenCalled()
   })
 
-  it('× button click does not trigger card navigation (stopPropagation)', async () => {
-    const user = userEvent.setup()
-    renderCard({ isDisliked: false })
-
-    await user.click(screen.getByTitle('Add to dislikes'))
-
-    expect(mockNavigate).not.toHaveBeenCalled()
+  it('is a single keyboard-focusable link to the details page', () => {
+    renderCard()
+    expect(screen.getByRole('link', { name: 'Fight Club' })).toHaveAttribute('href', '/details/550?type=movie')
   })
 
-  it('navigates to the details page when the card body is clicked', async () => {
-    const user = userEvent.setup()
-    renderCard()
-
-    await user.click(screen.getByText('Fight Club'))
-
-    expect(mockNavigate).toHaveBeenCalledWith('/details/550?type=movie')
+  it('explains a recommendation with the title it is based on', () => {
+    renderCard({ content: { ...baseContent, becauseOf: { title: 'The Godfather', personalRating: 5 } } })
+    expect(screen.getByText(/Because you rated/)).toHaveTextContent('Because you rated The Godfather 5★')
   })
 })

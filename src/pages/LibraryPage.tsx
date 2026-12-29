@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useLibrary } from '../hooks/useLibrary'
 import { usePreferences } from '../hooks/usePreferences'
 import { LibraryStatus, ContentType, SortField, SortOrder } from '../types'
 import { GENRES } from '../genres'
+import { Pagination } from '../components/Pagination'
 import { ContentCard } from '../components/search/ContentCard'
 
 const SORT_OPTIONS = [
@@ -16,7 +16,6 @@ const SORT_OPTIONS = [
 
 export default function LibraryPage() {
   useEffect(() => { document.title = 'ShowFreak — Library' }, [])
-  const navigate = useNavigate()
   const [activeStatuses, setActiveStatuses] = useState<LibraryStatus[]>([])
   const [activeTypes, setActiveTypes] = useState<ContentType[]>([])
   const [showDislikes, setShowDislikes] = useState(false)
@@ -100,6 +99,7 @@ export default function LibraryPage() {
         <div className="toggle-group">
           <button
             type="button"
+            aria-pressed={activeStatuses.includes(LibraryStatus.WATCHED)}
             className={`toggle-btn ${activeStatuses.includes(LibraryStatus.WATCHED) ? 'active-watched' : ''}`}
             onClick={() => toggleStatus(LibraryStatus.WATCHED)}
           >
@@ -107,6 +107,7 @@ export default function LibraryPage() {
           </button>
           <button
             type="button"
+            aria-pressed={activeStatuses.includes(LibraryStatus.FAVORITE)}
             className={`toggle-btn ${activeStatuses.includes(LibraryStatus.FAVORITE) ? 'active-favorite' : ''}`}
             onClick={() => toggleStatus(LibraryStatus.FAVORITE)}
           >
@@ -114,6 +115,7 @@ export default function LibraryPage() {
           </button>
           <button
             type="button"
+            aria-pressed={activeStatuses.includes(LibraryStatus.WISHLIST)}
             className={`toggle-btn ${activeStatuses.includes(LibraryStatus.WISHLIST) ? 'active-wishlist' : ''}`}
             onClick={() => toggleStatus(LibraryStatus.WISHLIST)}
           >
@@ -121,6 +123,7 @@ export default function LibraryPage() {
           </button>
           <button
             type="button"
+            aria-pressed={showDislikes}
             className={`toggle-btn ${showDislikes ? 'active-dislike' : ''}`}
             onClick={handleToggleDislikes}
             style={{ position: 'relative' }}
@@ -148,6 +151,7 @@ export default function LibraryPage() {
         <div className="toggle-group">
           <button
             type="button"
+            aria-pressed={activeTypes.includes(ContentType.MOVIE)}
             className={`toggle-btn ${activeTypes.includes(ContentType.MOVIE) ? 'active-movie' : ''}`}
             onClick={() => toggleType(ContentType.MOVIE)}
           >
@@ -155,6 +159,7 @@ export default function LibraryPage() {
           </button>
           <button
             type="button"
+            aria-pressed={activeTypes.includes(ContentType.TV)}
             className={`toggle-btn ${activeTypes.includes(ContentType.TV) ? 'active-tv' : ''}`}
             onClick={() => toggleType(ContentType.TV)}
           >
@@ -165,6 +170,7 @@ export default function LibraryPage() {
         <input
           type="text"
           placeholder="Search by title..."
+          aria-label="Search by title"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="filter-input"
@@ -202,6 +208,7 @@ export default function LibraryPage() {
           <input
             type="number"
             placeholder="Min TMDB rating"
+          aria-label="Min TMDB rating"
             min="0"
             max="10"
             step="0.1"
@@ -214,6 +221,7 @@ export default function LibraryPage() {
           <input
             type="number"
             placeholder="Min your rating"
+          aria-label="Min your rating"
             min="1"
             max="5"
             step="1"
@@ -231,54 +239,21 @@ export default function LibraryPage() {
         isLoadingDislikes ? (
           <p>Loading dislikes...</p>
         ) : dislikesError ? (
-          <p style={{ color: 'red' }}>Error loading dislikes. Please try again.</p>
+          <p role="alert">Error loading dislikes. Please try again.</p>
         ) : dislikes.length > 0 ? (
           <div className="library-content">
-            <p style={{ color: '#6b7280', marginBottom: '1rem' }}>
+            <p style={{ color: '#9ca3af', marginBottom: '1rem' }}>
               Showing {dislikes.length} disliked item{dislikes.length !== 1 ? 's' : ''}. 
               These are excluded from recommendations.
             </p>
-            <div style={{ 
-              display: 'grid', 
-              gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', 
-              gap: '1rem'
-            }}>
+            <div className="content-grid">
               {dislikes.map((pref) => (
-                <div
+                <ContentCard
                   key={pref.id}
-                  className="content-card"
-                  onClick={() => navigate(`/details/${pref.externalId}?type=${pref.contentType}`)}
-                >
-                  {pref.posterPath ? (
-                    <img
-                      src={`https://image.tmdb.org/t/p/w500${pref.posterPath}`}
-                      alt={pref.title ?? pref.externalId}
-                    />
-                  ) : (
-                    <div style={{
-                      backgroundColor: '#374151',
-                      aspectRatio: '2/3',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#6b7280',
-                      fontSize: '0.75rem',
-                    }}>
-                      No image
-                    </div>
-                  )}
-                  <h3 style={{ marginBottom: '0.125rem' }}>
-                    {pref.title ?? pref.externalId}
-                  </h3>
-                  <p style={{ margin: '0 0 0.125rem 0', color: '#9ca3af' }}>
-                    {pref.releaseYear ?? ''} · {pref.contentType === 'movie' ? 'Movie' : 'TV Show'}
-                  </p>
-                  {pref.dislikeReason && (
-                    <p style={{ margin: 0, color: '#6b7280', fontSize: '0.75rem' }}>
-                      {pref.dislikeReason}
-                    </p>
-                  )}
-                </div>
+                  content={{ ...pref, title: pref.title ?? 'Unknown title', voteAverage: null }}
+                  isDisliked
+                  preferenceId={pref.id}
+                />
               ))}
             </div>
           </div>
@@ -312,17 +287,7 @@ export default function LibraryPage() {
             ) : (
               <p>{hasFilters ? 'Nothing in your library matches these filters.' : 'Your library is empty. Add some content to get started!'}</p>
             )}
-            {totalPages > 1 && (
-              <nav className="pagination" aria-label="Library pages">
-                <button type="button" className="toggle-btn" disabled={page === 1} onClick={() => setPage(page - 1)}>
-                  Previous
-                </button>
-                <span>Page {page} of {totalPages}</span>
-                <button type="button" className="toggle-btn" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
-                  Next
-                </button>
-              </nav>
-            )}
+            <Pagination label="Library pages" page={page} totalPages={totalPages} onChange={setPage} />
           </div>
         )
       )}

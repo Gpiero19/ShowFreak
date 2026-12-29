@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import AuthPage from '../../pages/AuthPage'
 
@@ -26,13 +26,13 @@ describe('AuthPage', () => {
   it('renders the login form by default', () => {
     render(<AuthPage />)
     expect(screen.getByRole('heading', { name: 'Login' })).toBeTruthy()
-    expect(screen.getByPlaceholderText('Email')).toBeTruthy()
-    expect(screen.getByPlaceholderText('Password')).toBeTruthy()
+    expect(screen.getByLabelText('Email')).toBeTruthy()
+    expect(screen.getByLabelText('Password')).toBeTruthy()
   })
 
   it('does not show the username field on the login form', () => {
     render(<AuthPage />)
-    expect(screen.queryByPlaceholderText('Username')).toBeNull()
+    expect(screen.queryByLabelText('Username')).toBeNull()
   })
 
   it('switches to the register form when the toggle is clicked', async () => {
@@ -50,15 +50,15 @@ describe('AuthPage', () => {
 
     await user.click(screen.getByText(/Need an account\? Register/))
 
-    expect(screen.getByPlaceholderText('Username')).toBeTruthy()
+    expect(screen.getByLabelText('Username')).toBeTruthy()
   })
 
   it('calls login() with email and password on login form submit', async () => {
     const user = userEvent.setup()
     render(<AuthPage />)
 
-    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
-    await user.type(screen.getByPlaceholderText('Password'), 'password123')
+    await user.type(screen.getByLabelText('Email'), 'test@example.com')
+    await user.type(screen.getByLabelText('Password'), 'password123')
     await user.click(screen.getByRole('button', { name: 'Login' }))
 
     expect(mockLogin).toHaveBeenCalledWith({
@@ -72,9 +72,9 @@ describe('AuthPage', () => {
     render(<AuthPage />)
 
     await user.click(screen.getByText(/Need an account\? Register/))
-    await user.type(screen.getByPlaceholderText('Username'), 'newuser')
-    await user.type(screen.getByPlaceholderText('Email'), 'new@example.com')
-    await user.type(screen.getByPlaceholderText('Password'), 'password123')
+    await user.type(screen.getByLabelText('Username'), 'newuser')
+    await user.type(screen.getByLabelText('Email'), 'new@example.com')
+    await user.type(screen.getByLabelText('Password'), 'password123')
     await user.click(screen.getByRole('button', { name: 'Register' }))
 
     expect(mockRegister).toHaveBeenCalledWith({
@@ -84,15 +84,25 @@ describe('AuthPage', () => {
     })
   })
 
-  it('shows a success message after successful login', async () => {
+  it('opens the app after a successful login', async () => {
     const user = userEvent.setup()
     render(<AuthPage />)
 
-    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
-    await user.type(screen.getByPlaceholderText('Password'), 'password123')
+    await user.type(screen.getByLabelText('Email'), 'test@example.com')
+    await user.type(screen.getByLabelText('Password'), 'password123')
     await user.click(screen.getByRole('button', { name: 'Login' }))
 
-    expect(await screen.findByText('Login successful!')).toBeTruthy()
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'))
+  })
+
+  it('enters the demo with one click', async () => {
+    const user = userEvent.setup()
+    render(<AuthPage />)
+
+    await user.click(screen.getByRole('button', { name: 'Enter demo' }))
+
+    expect(mockLogin).toHaveBeenCalledWith({ email: 'demo@showfreak.com', password: 'demo1234' })
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'))
   })
 
   it('shows an error message when login fails', async () => {
@@ -102,8 +112,8 @@ describe('AuthPage', () => {
     const user = userEvent.setup()
     render(<AuthPage />)
 
-    await user.type(screen.getByPlaceholderText('Email'), 'test@example.com')
-    await user.type(screen.getByPlaceholderText('Password'), 'wrongpass')
+    await user.type(screen.getByLabelText('Email'), 'test@example.com')
+    await user.type(screen.getByLabelText('Password'), 'wrongpass')
     await user.click(screen.getByRole('button', { name: 'Login' }))
 
     expect(await screen.findByText('Invalid credentials')).toBeTruthy()
@@ -115,7 +125,7 @@ describe('AuthPage', () => {
 
     await user.click(screen.getByText(/Need an account\? Register/))
 
-    const passwordInput = screen.getByPlaceholderText('Password') as HTMLInputElement
+    const passwordInput = screen.getByLabelText('Password') as HTMLInputElement
     expect(passwordInput.minLength).toBe(8)
   })
 })

@@ -60,8 +60,8 @@ export interface ContentDetails extends ContentCache {
   tagline: string | null;
   runtime: number | null;
   status: string;
-  voteCount: number;
-  popularity: number;
+  voteCount: number | null;
+  popularity: number | null;
   backdropPath: string | null;
   originalLanguage: string;
   genres: string[];
@@ -176,5 +176,6 @@ export interface Recommendation {
   voteAverage: number | null;
   releaseYear: number | null;
   genres: number[];
+  becauseOf?: { title: string; personalRating: number | null };
   source: 'genre_preference' | 'similar_to' | 'trending';
 }
