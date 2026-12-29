@@ -30,13 +30,13 @@
 
 | Layer | Technology |
 |-------|------------|
-| Frontend | React 18, TypeScript, Vite, React Router v6, TanStack Query |
+| Frontend | React 18, TypeScript, Vite, React Router v7, TanStack Query |
 | Backend | Node.js 20, Express, TypeScript (ESM) |
 | Database | PostgreSQL 16 + Prisma ORM |
 | Auth | JWT + bcrypt, refresh token rotation |
 | External API | TMDB API with local content caching |
 | Logging | Pino structured logging, optional Sentry |
-| Testing | Vitest — 81 backend integration tests, 25 frontend unit tests |
+| Testing | Vitest — 103 backend tests, 30 frontend tests |
 | Deployment | Vercel (frontend) + Render (backend) + Neon (PostgreSQL) |
 
 ## Architecture

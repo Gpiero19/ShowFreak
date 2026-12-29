@@ -43,13 +43,11 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/showfreak_test
         run: npx prisma migrate deploy
 
-      - name: Type check — backend
-        working-directory: server
-        run: npx tsc --noEmit
+      - name: Type check
+        run: npm run typecheck
 
-      - name: Type check — frontend
-        working-directory: src
-        run: npx tsc --noEmit
+      - name: Lint
+        run: npm run lint
 
       - name: Test — backend
         working-directory: server
